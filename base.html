@@ -2,6 +2,7 @@
 <script>
 // PitchSim V7 · Günlük veri ve doğrulanmış sonuçlar
 // Her tarih güncellemesinde önceki maçları koru. Yalnız doğrulanmış 90 dakika skorlarını ekle.
+const SEASONS = [];
 const AUTO_LOG = [];
 const RESULT_ARCHIVE = [];
 const MATCHES_DATA = [];
@@ -23,14 +24,14 @@ a{color:#83beff}summary{color:#b4cefa}details{overflow-wrap:anywhere}.audit{bord
 #tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}input,#tools select{padding:10px;border-radius:8px;border:1px solid var(--line);background:#10192a;color:inherit;max-width:100%;min-width:0;margin:0}#tools input{flex:1;min-width:120px}
 input[type=range]{width:100%;padding:0;accent-color:var(--g)}.pick{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--line);padding:10px 0}.pick span{flex:1;min-width:170px}.pick input{width:60px}#saveTip,#journalNote{color:var(--g)}.heat span{white-space:nowrap}#logbook button:hover,.pick button:hover{color:var(--g)}
 @media(max-width:450px){.heat{gap:2px;grid-template-columns:14px repeat(6,1fr);font-size:10px}#tools select{max-width:48%}}
-#trackLive{position:relative;overflow:hidden;background:linear-gradient(120deg,#133540,#122748);padding:14px;margin:10px 0;border-radius:14px}#trackLive:after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,#55ccff16,transparent);animation:sweep 2s infinite}#leader{font-size:28px}#live1{background:#8695b1}#trackLive i{transition:width .14s}#stop{border-color:#ef7676}#stop:hover{background:#722e3b}@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(100%)}}@media(prefers-reduced-motion:reduce){#trackLive:after{animation:none}}@media(max-width:600px){header{padding:10px 0}.hero{padding:15px;margin:12px 0}#controls .row{gap:6px}#controls select{max-width:100%}dialog{max-height:96dvh}button,input,select{min-height:42px}input,select{font-size:16px}#controls #seed{min-height:0}#tools input{width:45%}} </style>
+#trackLive{position:relative;overflow:hidden;background:linear-gradient(120deg,#133540,#122748);padding:14px;margin:10px 0;border-radius:14px}#trackLive:after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,#55ccff16,transparent);animation:sweep 2s infinite}#leader{font-size:28px}#live1{background:#8695b1}#trackLive i{transition:width .14s}#stop{border-color:#ef7676}#stop:hover{background:#722e3b}@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(100%)}}@media(prefers-reduced-motion:reduce){#trackLive:after{animation:none}}@media(max-width:600px){header{padding:10px 0}.hero{padding:15px;margin:12px 0}#controls .row{gap:6px}#controls select{max-width:100%}dialog{max-height:96dvh}button,input,select{min-height:42px}input,select{font-size:16px}#controls #seed{min-height:0}#tools input{width:45%}} .fixture{display:grid;grid-template-columns:1fr 1.6fr 65px 1.6fr;align-items:center;gap:7px;border-bottom:1px solid var(--line);padding:9px 0}.fixture span:first-of-type{text-align:right}.fixture b{text-align:center;color:var(--g)}.ranks{width:100%;text-align:right}.ranks :is(td,th){padding:6px;border-bottom:1px solid var(--line)}.ranks :first-child{text-align:left}.ranks td:last-child{color:var(--g)}#leagueView select{max-width:55%;margin:0}@media(max-width:550px){.fixture{font-size:12px;grid-template-columns:1fr 52px 1fr}.fixture small{grid-column:1/-1;text-align:center}#tools select{font-size:13px}}</style>
 <nav><header><div class="brand"><svg viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="11" fill="#00e676"/><path d="M10 29V11H23A6 6 0 0 1 23 23H16M22 29L30 21" stroke="#0b1922" stroke-width="4" fill="none"/></svg>PitchSim <em>AI V7</em></div><b id="date"></b><label>Simülasyon sayısı<select id="count"><option value="10000">10.000</option><option value="50000">50.000</option><option value="100000">100.000</option><option value="1000000">1.000.000</option><option value="10000000" selected>10.000.000</option></select></label></header></nav>
 <main><div class="hero"><svg viewBox="0 0 440 280" fill="none" stroke="#568ce4" stroke-width="2"><rect x="10" y="10" width="420" height="260" rx="6"/><circle cx="220" cy="140" r="43"/><path d="M220 10V270M10 65H75V215H10M430 65H365V215H430M10 105H34V175H10M430 105H406V175H430"/><path d="M93 178L167 87L260 173L338 98L420 140" stroke="#00e676" stroke-dasharray="6 5"/><g fill="#00e676" stroke="#00e67644" stroke-width="12"><circle cx="93" cy="178" r="6"/><circle cx="167" cy="87" r="6"/><circle cx="260" cy="173" r="6"/><circle cx="338" cy="98" r="6"/></g></svg><div><strong>● &nbsp; MONTE CARLO &nbsp; / &nbsp; DIXON–COLES + ELO</strong><h1>Günün maçları</h1><p id="info"></p></div></div>
 <div class="row"><h2 id="title"></h2><small>Türkiye saati · TSİ</small></div><div id="grid"></div></main>
 <dialog id="modal"><div id="head" class="row"><b id="fixture"></b><button aria-label="Kapat" onclick="$('modal').close()">✕</button></div><div id="body"></div></dialog>
 <script>
 const $=id=>document.getElementById(id), fmt=n=>n.toLocaleString('tr-TR'), dec=n=>!Number.isFinite(n)?'—':n.toFixed(2).replace('.',','), esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll(String.fromCharCode(34),'&quot;').replaceAll(String.fromCharCode(39),'&#39;');
-const day=MATCHES_DATA[0].date, matches=MATCHES_DATA.filter(m=>m.date===day).sort((a,b)=>a.time.localeCompare(b.time));
+const day=SEASONS[0]?.day||MATCHES_DATA[0]?.date, matches=MATCHES_DATA.filter(m=>m.date===day).sort((a,b)=>a.time.localeCompare(b.time));
 $('date').textContent=new Date(day+'T12:00').toLocaleDateString('tr-TR',{day:'numeric',month:'long',year:'numeric',weekday:'long'});
 $('info').textContent=matches.some(m=>m.sample)?'Örnek veri · Fikstür, kadrolar ve istatistikler temsilidir.':'Analitik tahmini incele veya farklı maç senaryolarını dene.';
 $('title').textContent=matches.length+' karşılaşma';
@@ -532,7 +533,7 @@ function journal(){
  })
  }catch{el.textContent='Yerel kayıt okunamadı.'}
 }
-$('grid').insertAdjacentHTML('beforebegin','<div id="tools"><input type="search" id="search" placeholder="Takım veya lig ara" aria-label="Takım veya lig ara"><select id="sort" aria-label="Sıralama"><option value="time">Başlama saati</option><option value="fav">Favori yüzdesi</option><option value="over">2,5 Üst olasılığı</option></select></div><details id="logbook"><summary>Tahmin günlüğü · Öğrenme ve kalibrasyon</summary><section id="journal"></section></details>');
+$('grid').insertAdjacentHTML('beforebegin','<div id="tools"><select aria-label="Lig seç" id="leagueSelect"></select><input type="search" id="search" placeholder="Takım veya lig ara" aria-label="Takım veya lig ara"><select id="sort" aria-label="Sıralama"><option value="time">Başlama saati</option><option value="fav">Favori yüzdesi</option><option value="over">2,5 Üst olasılığı</option></select></div><section id="leagueView" hidden></section><details id="logbook"><summary>Tahmin günlüğü · Öğrenme ve kalibrasyon</summary><section id="journal"></section></details>');
 if(syncNote)$('logbook').querySelector('summary').append(' · '+syncNote);
 $('logbook').ontoggle=journal;
 let cards=[...$('grid').children];
@@ -540,8 +541,8 @@ function filterCards(){
  const q=norm($('search').value),by=$('sort').value;
  let count=0;
  const sorted=cards.map((card,i)=>({card,i})).sort((x,y)=>by==='time'?x.i-y.i:y.card.dataset[by]-x.card.dataset[by]);
- for(const {card} of sorted){card.hidden=!norm(card.textContent).includes(q);if(!card.hidden)count++;$('grid').append(card)}
- $('title').textContent=count+' karşılaşma'
+ for(const {card,i} of sorted){card.hidden=!!($('leagueSelect').value&&String(matches[i].leagueId)!==$('leagueSelect').value)||!norm(card.textContent).includes(q);if(!card.hidden)count++;$('grid').append(card)}
+ $('title').textContent=count+' karşılaşma · '+SEASONS.length+' lig'
 }
 $('search').oninput=filterCards;$('sort').onchange=filterCards;
 
@@ -626,4 +627,23 @@ function dataControls(){
 }
 
 dataControls();
+const leagueSelect=$('leagueSelect');
+function leaguePanel(){
+ const l=SEASONS.find(t=>t.id===leagueSelect.value);
+ $('leagueView').hidden=!l;
+ filterCards();if(!l)return;
+ const rounds=[...new Set(l.games.map(x=>x[0]))];
+ const active=l.games.find(x=>x[1]>=day)?.[0]||rounds.at(-1);
+ $('leagueView').innerHTML='<div class="row"><b>'+esc(l.name)+'</b><small>'+l.table.length+' takım · '+l.games.length+' maç</small></div><details open><summary>Sezon fikstürü ve sonuçlar</summary><div class="row"><select aria-label="Hafta" id="week">'+rounds.map(n=>'<option>'+esc(n)+'</option>').join('')+'</select><select aria-label="Takım" id="club"><option value="">Tüm takımlar</option>'+l.table.map(t=>'<option>'+esc(t[0])+'</option>').join('')+'</select></div><div id="games"></div></details><details><summary>Puan durumu · '+esc(day)+'</summary><div style="overflow:auto"><table class="ranks"><thead><tr><th>Takım</th><th>O</th><th>G</th><th>B</th><th>M</th><th>Av.</th><th>P</th></tr></thead><tbody>'+l.table.map((t,i)=>'<tr>'+t.map((v,j)=>'<td>'+(j?'':(i+1)+'. ')+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></details>';
+ $('week').value=String(active);
+ function show(){
+ const team=$('club').value;$('week').disabled=!!team;
+ $('games').innerHTML=l.games.filter(x=>team?(x[2]===team||x[3]===team):String(x[0])===$('week').value).map(x=>'<div class="fixture"><small>'+esc(x[1]?x[1].slice(0,10).split('-').reverse().join('.'):'—')+'</small><span>'+esc(x[2])+'</span><b>'+esc(x[4]||x[1].slice(11)||'—')+'</b><span>'+esc(x[3])+'</span></div>').join('')
+ }
+ $('week').onchange=show;$('club').onchange=show;show()
+}
+leagueSelect.innerHTML='<option value="">Tüm ligler</option>'+SEASONS.map(l=>'<option value="'+esc(l.id)+'">'+esc(l.name)+'</option>').join('');
+leagueSelect.onchange=leaguePanel;
+$('title').textContent=matches.length+' karşılaşma · '+SEASONS.length+' lig';
+
 </script></html>

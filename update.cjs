@@ -7,7 +7,8 @@ const iso=t=>new Date(Date.parse(t)+10800000).toISOString(),today=iso(new Date()
 const day=process.argv[2]||today;
 assert(/^\d{4}-\d\d-\d\d$/.test(day)&&day>=today);
 const log=x=>{const line=new Date().toISOString()+' '+x;console.log(line);fs.appendFileSync('status.log',line+'\n')};
-const leagues=['71/super-lig','47/premier-league','87/laliga','55/serie','54/bundesliga','53/ligue-1','42/champions-league','73/europa-league','10216/conference-league','165/1-lig','57/eredivisie','61/liga-portugal','48/championship','40/first-division-a','536/saudi-pro-league','64/premiership','67/superliga','60/super-league','268/2-bundesliga','146/championship','110/serie-b','113/ligue-2'];
+const leagues=["71/super-lig","47/premier-league","87/laliga","55/serie","54/bundesliga","53/ligue-1","57/eredivisie","61/liga-portugal","48/championship","165/1-lig"];
+let seasons=[];
 const json=x=>JSON.stringify(x).replaceAll('<','\\u003c');
 function getData(s,key){const a=s.indexOf('const '+key+' = ');assert(a>=0);const i=s.indexOf('[',a);return JSON.parse(s.slice(i,s.indexOf('];\n',i)+1))}
 const file=fs.readFileSync(target,'utf8').replaceAll('\r\n','\n');
@@ -54,11 +55,23 @@ async function league(code){
  const [id,slug]=code.split('/'),source=host+'/leagues/'+id+'/overview/'+slug;
  const p=await page(source),all=p.fixtures.allMatches;
  const table=p.table?.[0]?.data?.table||{},pos=id=>table.all?.find(t=>t.id==id)?.idx||20;
- const rows=all.filter(x=>x.status.utcTime&&!x.status.cancelled&&iso(x.status.utcTime).startsWith(day));
+ assert(table.all?.length&&all.length);
+ seasons.push({id,day,name:p.table[0].data.leagueName,source,
+ table:table.all.map(t=>[t.name,t.played,t.wins,t.draws,t.losses,t.goalConDiff,t.pts]),
+ games:all.map(m=>[m.round||'—',m.status.utcTime?iso(m.status.utcTime).slice(0,16):'',m.home.name,m.away.name,m.status.cancelled?'İptal':m.status.finished?m.status.scoreStr:m.status.started?'Canlı':''])});
+ const rows=all.filter(x=>x.status.utcTime&&!x.status.started&&!x.status.cancelled&&iso(x.status.utcTime).startsWith(day));
  return rows.map(x=>({x,source,all,table,id,priority:(leagues.length-leagues.indexOf(code))*3-pos(x.home.id)-pos(x.away.id)+(id==='71'?100:0)}))
 }
 async function fixture({x,all,source,table,id}){
- const url=host+x.pageUrl.split('#')[0],p=await page(url),status=p.header.status;
+ const url=host+x.pageUrl.split('#')[0];
+ let p;
+ try{p=await page(url);if(String(p.general.matchId)!==String(x.id)||!p.content.matchFacts.infoBox)throw Error('sayfa eşleşmedi')}
+ catch{
+  const leagueName=seasons.find(l=>l.id===id).name;
+  p={general:{matchId:x.id},header:{status:x.status},content:{matchFacts:{infoBox:{Tournament:{leagueName,roundName:x.round}},teamForm:[[],[]]}}};
+  log('Yalnız lig verisi: '+x.id)
+ }
+ const status=p.header.status;
  assert.equal(String(p.general.matchId),String(x.id));assert(!status.started&&!status.cancelled&&iso(status.utcTime).startsWith(day));
  const c=p.content,{lineup:l,matchFacts:f,weather:w}=c,{Stadium:stad,Tournament:t,Referee:ref}=f.infoBox;
  const existing=old.find(m=>m.date===day&&m.home.id==x.home.id&&m.away.id==x.away.id);
@@ -105,9 +118,9 @@ async function addMinutes(data){
  }
 }
 function template(data,logs){
- const i=base.indexOf('const AUTO_LOG = '),j=base.indexOf('</script>',i);
+ const i=base.indexOf('const SEASONS = '),j=base.indexOf('</script>',i);
  assert(i>0&&j>i);
- return base.slice(0,i)+'const AUTO_LOG = '+json(logs)+';\nconst RESULT_ARCHIVE = '+json([...archiveMap.values()])+';\nconst MATCHES_DATA = '+json(data)+';\n'+base.slice(j)
+ return base.slice(0,i)+'const SEASONS = '+json(seasons)+';\nconst AUTO_LOG = '+json(logs)+';\nconst RESULT_ARCHIVE = '+json([...archiveMap.values()])+';\nconst MATCHES_DATA = '+json(data)+';\n'+base.slice(j)
 }
 async function main(){
  for(const dir of ['cache','backups'])fs.mkdirSync(dir,{recursive:true});
@@ -115,27 +128,29 @@ async function main(){
  await results();
  const leaguesFound=await pool(leagues,league);
  const fixtures=[...new Map(leaguesFound.flat().sort((a,b)=>b.priority-a.priority).map(v=>[v.x.id,v])).values()];
- const same=old[0].date===day;
+ const same=old[0]?.date===day;
  let data=same?old.slice():[];
  if(same)fixtures.sort((a,b)=>Number(old.some(m=>m.home.id==b.x.home.id))-Number(old.some(m=>m.home.id==a.x.home.id)));
  for(let i=0;i<fixtures.length;i+=10){
- const fresh=await pool(fixtures.slice(i,i+10),fixture);
+ const fresh=await pool(fixtures.slice(i,i+10),async v=>{const m=await fixture(v);m.leagueId=v.id;return m});
  for(const m of fresh){
  const index=data.findIndex(v=>v.home.id==m.home.id&&v.away.id==m.away.id);
  if(index>=0){
- const v=data[index];v.matchId=m.matchId;
+ const v=data[index];v.matchId=m.matchId;v.leagueId=m.leagueId;
  for(const side of ["home","away"]){
  const team=v[side],freshTeam=m[side];team.forms=freshTeam.forms;
  for(const a of team.absent){const fresh=freshTeam.absent.find(b=>b.player===a.player);if(fresh)a.id=fresh.id}
  }
  if(m.time===v.time&&m.home.xi.length===11&&m.away.xi.length===11&&m.home.xiBasis==='FotMob · İlk 11'){v.home.xi=m.home.xi;v.away.xi=m.away.xi;v.home.xiBasis=v.away.xiBasis=m.home.xiBasis;v.home.absent=m.home.absent;v.away.absent=m.away.absent}
- }else if(data.length<10)data.push(m)
+ }else data.push(m)
  }
- if(data.length>=10)break
+ 
  }
- if(!data.length)throw Error('Doğrulanmış maç yok, önceki dosya korunuyor');
+ seasons.sort((a,b)=>leagues.findIndex(c=>c.startsWith(a.id+'/'))-leagues.findIndex(c=>c.startsWith(b.id+'/')));
+ if(!seasons.length)throw Error('Lig verisi eksik, önceki dosya korunuyor');
  await addMinutes(data.filter(m=>m.home.forms));
- const seen=new Set();
+ for(const m of data)if(!m.leagueId)m.leagueId=seasons.find(v=>m.league.startsWith(v.name+' '))?.id;
+ if(seasons.length<leagues.length)log('Bazı ligler ulaşılamadı');const seen=new Set();
  for(const m of data){if(seen.has(m.historyKey))delete m.history;else seen.add(m.historyKey)}
  const preview=path.resolve('preview.html');
  fs.writeFileSync(preview,template(data,ledger));
@@ -165,7 +180,7 @@ async function main(){
  fs.copyFileSync(target,'backups/'+stamp+'.html');
  fs.writeFileSync('backups/'+stamp+'.json',json({version:7,entries:logs}));
  fs.copyFileSync(preview,target+'.next');fs.renameSync(target+'.next',target);
- fs.writeFileSync('public/data.json',json({day,matches:data,archive:[...archiveMap.values()],logs}));
+ fs.writeFileSync('public/data.json',json({day,seasons,matches:data,archive:[...archiveMap.values()],logs}));
  log('OK '+day+' maç '+data.length+' kayıt '+logs.length+' arşiv '+archiveMap.size+' bekleyen '+[...archiveMap.values()].filter(x=>x.status==='pending').length);
  if(!fixtures.length)log('Kaynak eksik');
 }
