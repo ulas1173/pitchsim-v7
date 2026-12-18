@@ -3,8 +3,14 @@ on:
   schedule:
     - cron: '27 21 * * *'
   workflow_dispatch:
+    inputs:
+      publish_only:
+        type: boolean
+        default: false
 permissions:
   contents: write
+  pages: write
+  id-token: write
 concurrency: daily-update
 jobs:
   refresh:
@@ -16,7 +22,8 @@ jobs:
         with:
           node-version: 24
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: node update.cjs
+      - if: ${{ !inputs.publish_only }}
+        run: node update.cjs
       - name: Save verified daily data
         run: |
           git config user.name 'github-actions[bot]'
@@ -24,3 +31,16 @@ jobs:
           git add public/index.html public/data.json
           git diff --cached --quiet || git commit -m 'Refresh match data'
           git push
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+  publish:
+    needs: refresh
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deploy
