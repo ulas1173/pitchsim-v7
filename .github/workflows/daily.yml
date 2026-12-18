@@ -1,0 +1,26 @@
+name: PitchSim daily
+on:
+  schedule:
+    - cron: '27 21 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: daily-update
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node update.cjs
+      - name: Save verified daily data
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add public/index.html public/data.json
+          git diff --cached --quiet || git commit -m 'Refresh match data'
+          git push
