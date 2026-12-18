@@ -94,15 +94,15 @@ function analyze(m){
  function smooth(t,key){
   const n=Math.max(0,t.xgGames??5),k=t.domestic?.games||0;
   const prior=Number.isFinite(t.domestic?.[key])&&k>0?(t.domestic[key]*Math.min(k,8)+avg*4)/(Math.min(k,8)+4):avg;
-  return Number.isFinite(t[key])?(n*t[key]+3*prior)/(n+3):prior
+  return Number.isFinite(t[key])&&t[key]>=0&&t[key]<=8?(n*t[key]+3*prior)/(n+3):prior
  }
  const alt=v4(m);
- function rate(t,o,p,q,e,bonus,hist,w){
-  const base=(Math.sqrt(smooth(t,'xG')*smooth(o,'xGA'))+bonus)*Math.exp(e);
+ function rate(t,o,p,q,e,side,hist,w){
+  const base=g.means[side]*(smooth(t,'xG')/avg)*(smooth(o,'xGA')/avg)*Math.exp(e);
   const context=env*Math.exp(p.form+p.rest+p.rotation+p.xi)*(1-p.attack)*(1+q.defense);
   return clamp(((1-w)*base+w*hist)*context,.1,5)
  }
- const pair=w=>[rate(m.home,m.away,h,a,strength,m.bonus??.25,alt.a,w),rate(m.away,m.home,a,h,-strength,0,alt.b,w)];
+ const pair=w=>[rate(m.home,m.away,h,a,strength,0,alt.a,w),rate(m.away,m.home,a,h,-strength,1,alt.b,w)];
  const [x,y]=pair(0),final=pair(alt.weight);
  return {h,a,x,y,final,strength,clubs,env,rho:safeRho(...final,g.rho)}
 }
@@ -221,12 +221,12 @@ function audit(m){
  const urls=[...Array.from({length:4},(_,i)=>m.sources?.[i]),m.oddsSource,g.url,'https://eurocoeff.com/tr/rankings/'];
  return '<div class="audit"><b>Kadro modeli · Güç ve kadro analizi</b><div class="pair">'+block(m.home,z.h)+block(m.away,z.a)+'</div><p>Ortak çarpan '+dec(z.env)+' · Güç farkı '+dec(z.strength)+' · Dixon–Coles ρ '+dec(z.rho)+'</p><p>İkili geçmiş (1/X/2) '+(m.h2h?m.h2h.join(' / '):'veri yok')+' · Kulüp Elo '+(z.clubs?'etkin':'yok, nötr')+' · Hakem '+percent(referee(m)-1)+' · Lig düzeltmesi '+percent(leagueShift(m))+'</p></div>'+
  '<details><summary>Son maçlar ve kaynaklar</summary>'+[m.home,m.away].map(t=>'<b>'+esc(t.name)+'</b><p>'+t.recent.map(esc).join('<br>')+'</p>').join('')+urls.map((u,i)=>safeUrl(u)&&/^https:\/\//.test(u)?'<a target="_blank" rel="noopener noreferrer" href="'+esc(new URL(u).href)+'">'+['Form ve eksikler','xG','Hava','Kadro','Oranlar','UEFA sonuçları','Ülke sıralaması'][i]+'</a>':'').filter(Boolean).join(' · ')+'</details>'+
- '<details><summary>Model, sınırlamalar ve geçmiş test</summary><p>xG ve xGA, üç maç ağırlığında turnuva ortalamasına yaklaştırılır. Varsa yerel lig verisi bu ortalamayı destekler. Temel tahmin, geçmiş modelinin tahminiyle birleştirilir. Hava, dinlenme, form ve kadro en son uygulanır. Ülke sırası, averaj, maç önemi ve ikili geçmiş bilgi amaçlıdır. Kulüp Elo yalnız iki değer de varsa kullanılır.</p><p>Geçmiş veriye yansıdığı işaretlenen eksikler ikinci kez düşülmez. Özel etki, hücum katkısı ve yedek farkı yoksa hücum için %3,2 ve savunma için %2,3 varsayılır. Her hat en çok %19 etkilenir. Son ilk 11 sıklığı varsa varsayılan etki 0,25–1,75 katına ölçeklenir. Hakem faul ortalamasının ligden farkı en fazla ±%2 etkiler. Lig düzeltmesi 20 kayıtlı V7 sonucundan sonra çalışır ve ±%6 ile sınırlıdır. Katsayılar deneyseldir.</p><p>Dixon–Coles 0-0, 1-0, 0-1 ve 1-1 olasılıklarını düzeltir. ρ geçmiş skorlarla tahmin edilir. Geçmiş test sadece Elo ve düşük skor düzeltmesini ölçer. Önceki haftaların gol ortalamasını kullanan basit Poisson ile karşılaştırılır. Brier düşükse daha iyidir.</p><b>'+(g.rows?(g.report??=testHistory(g.rows)):'Geçmiş yok')+'</b></details>'
+ '<details><summary>Model, sınırlamalar ve geçmiş test</summary><p>xG ve xGA, üç maç ağırlığında turnuva ortalamasına yaklaştırılır. Varsa yerel lig verisi bu ortalamayı destekler. Hücum xG ve rakip xGA değerleri lig ortalamasına bölünür. Bu iki oran ev veya deplasman gol ortalaması ile çarpılır. Geçmiş modeliyle harmanlanır. Sabit ev bonusu yoktur. Hava, dinlenme, form ve kadro en son uygulanır. Ülke sırası, averaj, maç önemi ve ikili geçmiş bilgi amaçlıdır. Kulüp Elo yalnız iki değer de varsa kullanılır.</p><p>Geçmiş veriye yansıdığı işaretlenen eksikler ikinci kez düşülmez. Özel etki, hücum katkısı ve yedek farkı yoksa hücum için %3,2 ve savunma için %2,3 varsayılır. Her hat en çok %19 etkilenir. Son ilk 11 sıklığı varsa varsayılan etki 0,25–1,75 katına ölçeklenir. Hakem faul ortalamasının ligden farkı en fazla ±%2 etkiler. Lig düzeltmesi 20 kayıtlı V7 sonucundan sonra çalışır ve ±%6 ile sınırlıdır. Katsayılar deneyseldir.</p><p>Dixon–Coles 0-0, 1-0, 0-1 ve 1-1 olasılıklarını düzeltir. ρ geçmiş skorlarla tahmin edilir. Geçmiş test sadece Elo ve düşük skor düzeltmesini ölçer. Önceki haftaların gol ortalamasını kullanan basit Poisson ile karşılaştırılır. Brier düşükse daha iyidir.</p><b>'+(g.rows?(g.report??=testHistory(g.rows)):'Geçmiş yok')+'</b></details>'
 }
 function openMatch(m){
  const [a,b]=model(m),n=+$('count').value;
  $('fixture').textContent=m.home.name+'  –  '+m.away.name;
- $('body').innerHTML='<strong>'+esc([m.league,m.time,m.type,m.sample?'Örnek veri':''].filter(Boolean).join(' · '))+'</strong><div class="pair">'+details(m.home,a)+details(m.away,b)+'</div><section><b>'+esc((m.temp??'—')+' °C · '+(m.rain||'—')+' · Rüzgâr '+(m.wind??'—')+' km/sa')+'</b><p>Hava etkisi %'+Math.round(100*(weather(m)-1))+' · Zemin '+esc(m.pitch)+' · Hakem '+esc(m.ref)+' · Ev avantajı +'+dec(m.bonus)+' xG</p></section>' + audit(m) + '<button class="go" id="run"></button><progress hidden id="progress" max="'+n+'"></progress><div id="results" aria-live="polite"></div>';
+ $('body').innerHTML='<strong>'+esc([m.league,m.time,m.type,m.sample?'Örnek veri':''].filter(Boolean).join(' · '))+'</strong><div class="pair">'+details(m.home,a)+details(m.away,b)+'</div><section><b>'+esc((m.temp??'—')+' °C · '+(m.rain||'—')+' · Rüzgâr '+(m.wind??'—')+' km/sa')+'</b><p>Hava etkisi %'+Math.round(100*(weather(m)-1))+' · Zemin '+esc(m.pitch)+' · Hakem '+esc(m.ref)+' · Lig gol ortalaması (ev / dep.) '+group(m).means.map(dec).join(' / ')+'</p></section>' + audit(m) + '<button class="go" id="run"></button><progress hidden id="progress" max="'+n+'"></progress><div id="results" aria-live="polite"></div>';
  setup(m,a,b);$('modal').showModal();$('modal').scrollTop=0;
  $('run').textContent=fmt(n)+' Kez Simüle Et'; $('run').onclick=()=>simulate(a,b,n,true,m)
 }
@@ -322,7 +322,7 @@ function setup(m,a,b){
   $('desc').textContent=$('mode').value==='normal'?'Düşük skor düzeltmeli 90 dakika. Sabit tohum seçilirse aynı girdilerle aynı sonuç alınır.':'Deneysel üç bölüm (30’ar dakika). Ortak tempo ve bireysel performans ayrı ayrı ±%10, öndeki takımın hücumu −%10, geridekinin +%12. Kart görenin hücumu −%33, rakibi +%23. '+($('mode').value==='flow'?'30. dakikada her taraf için %5 kart olasılığı.':'Seçilen takım 30. dakikada 10 kişi kalır.')+' Bu varsayımlarda Dixon–Coles düzeltmesi yok.'
  };$('mode').onchange();
  const analytic=exact(a,b,r);
- $('analysis').innerHTML='<section><strong>ANALİTİK MODEL · 90 DK</strong><div class="trio">'+analytic.out.map((p,i)=>'<section>'+['Ev sahibi','Beraberlik','Deplasman'][i]+'<em class="score">'+percent(p)+'</em></section>').join('')+'</div><details><summary>Skor dağılımı ve gol olasılıkları</summary>'+render(analytic).replace(/<small>.*?deneme/,'<small>Analitik hesap').replace('En sık görülen','En olası')+'</details></section>'+feedbackPanel(m)+panels(m,analytic)+v5(m,a,b,r)+v4(m).html;wire(m,a,b,r,analytic);
+ $('analysis').innerHTML='<section><strong>LİG AYARLI MODEL · 90 DK</strong><div class="trio">'+analytic.out.map((p,i)=>'<section>'+['Ev sahibi','Beraberlik','Deplasman'][i]+'<em class="score">'+percent(p)+'</em></section>').join('')+'</div><details><summary>Skor dağılımı ve gol olasılıkları</summary>'+render(analytic).replace(/<small>.*?deneme/,'<small>Analitik hesap').replace('En sık görülen','En olası')+'</details></section>'+feedbackPanel(m)+panels(m,analytic)+v5(m,a,b,r)+v4(m).html;wire(m,a,b,r,analytic);
 }
 
 // Walk-forward model comparison. Rows are immutable during a page session.
@@ -566,7 +566,7 @@ function leagueShift(m){
 }
 function snapshot(m,at){
  const [a,b]=model(m),raw=analyze(m).final,d=exact(a,b,safeRho(a,b,group(m).rho));
- return {key:[m.date,m.home.name,m.away.name].join(' · '),start:kickoff(m),ids:[m.home.id??null,m.away.id??null],at,league:m.historyKey,rawGoals:raw[0]+raw[1],base:exact(...raw,safeRho(...raw,group(m).rho)).out,p:d.out,over:d.over,kg:d.kg,goals:a+b,odds:m.odds||null}
+ return {modelVersion:'7.1',key:[m.date,m.home.name,m.away.name].join(' · '),start:kickoff(m),ids:[m.home.id??null,m.away.id??null],at,league:m.historyKey,rawGoals:raw[0]+raw[1],base:exact(...raw,safeRho(...raw,group(m).rho)).out,p:d.out,over:d.over,kg:d.kg,goals:a+b,odds:m.odds||null}
 }
 function scoreReport(list){
  const rows=list.filter(e=>e.score&&e.goals>0);
