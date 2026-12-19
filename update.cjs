@@ -226,7 +226,7 @@ function syncDoubleChance(data){
  }
 }
 async function refreshBulletin(){
- if(!old.length||old.some(m=>m.date!==day))return;
+ if(!old.length||old.some(m=>m.date!==day)){log('Stale fixture date, starting full refresh '+day);return main()}
  const before=json(old);
  if(old.some(m=>!m.home.eloDate&&Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now()))await require('./elo.cjs').enrich(old,day,log);
  await addIddaa(old);syncDoubleChance(old);

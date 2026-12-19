@@ -2,7 +2,7 @@ name: PitchSim daily
 on:
   schedule:
     - cron: '27 21 * * *'
-    - cron: '17 0-20/2 * * *'
+    - cron: '17 0-20/2,22,23 * * *'
   workflow_dispatch:
     inputs:
       odds_only:
@@ -28,11 +28,14 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - if: ${{ !inputs.publish_only }}
         run: |
-          if [ "${{ inputs.odds_only }}" = "true" ] || [ "${{ github.event.schedule }}" = "17 0-20/2 * * *" ]; then
+          if [ "${{ inputs.odds_only }}" = "true" ] || [ "${{ github.event.schedule }}" = "17 0-20/2,22,23 * * *" ]; then
             node update.cjs today odds
           else
             node update.cjs
           fi
+      - name: Check Istanbul fixture date before publishing
+        if: ${{ !inputs.publish_only }}
+        run: node verify-day.cjs
       - name: Save verified daily data
         run: |
           git config user.name 'github-actions[bot]'
