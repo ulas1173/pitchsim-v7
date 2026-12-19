@@ -78,7 +78,12 @@ dialog{overscroll-behavior:contain}#journal{min-width:0}
 .card .best3{margin-top:auto}.card .team+.team{margin-bottom:14px}
 #body .best3 b{font-size:28px}#body .best3{margin-bottom:6px}
 @media(max-width:850px){#betForm{grid-template-columns:1fr 1fr;gap:9px}#ideas{grid-template-columns:1fr;gap:5px}#ideas summary{min-height:34px;padding:6px 0}#builder{padding:13px}#betForm select{font-size:14px}#betForm label{min-width:0}#body section{padding:11px}#body .row{flex-wrap:wrap}#body .tip{grid-template-columns:1fr auto 36px;font-size:13px}}
-#full{background:#17253b;padding:8px 12px;border-radius:12px}#full input,#full select{margin:4px 0;max-width:100%}#oddsList .row{padding:7px 0;border-bottom:1px solid var(--line)}#oddsList span{flex:1;min-width:0}#slip .tip{grid-template-columns:1fr 1fr 55px}</style>
+#full{background:#17253b;padding:8px 12px;border-radius:12px}#full input,#full select{margin:4px 0;max-width:100%}#oddsList .row{padding:7px 0;border-bottom:1px solid var(--line)}#oddsList span{flex:1;min-width:0}#slip .tip{grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto}
+#slip .tip button{font-size:12px;padding:6px 9px;margin:4px 0 4px 8px;color:#88ffcc;border:1px solid #39726c;background:#102536}
+#slip .slipFoot{margin-top:12px;gap:8px;justify-content:space-between}
+#slip .slipFoot button{background:#63fca5;color:#09251b;white-space:nowrap;font-weight:700}
+@media(max-width:700px){#slip .tip{grid-template-columns:minmax(0,1fr) auto}#slip .tip b{grid-row:2;grid-column:1/-1}#slip .tip button{display:block;margin:5px 0 0;padding:9px 6px}}
+</style>
 <a class="skip" href="#views">İçeriğe geç</a><nav><header><div class="brand" translate="no"><svg viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="11" fill="#00e676"/><path d="M10 29V11H23A6 6 0 0 1 23 23H16M22 29L30 21" stroke="#0b1922" stroke-width="4" fill="none"/></svg>PitchSim <em>AI V7.3</em></div><b id="date"></b></header></nav>
 <main><h1 id="mainHeading">Günün maçları</h1><p hidden id="info"></p>
 <div id="views"><button aria-pressed="true">Maçlar</button><button aria-pressed="false">Performans</button><button aria-pressed="false">Veriler</button></div><div class="row"><h2 aria-live="polite" id="title"></h2><small>Türkiye saati · TSİ</small></div><div id="grid"></div></main>
@@ -304,43 +309,113 @@ function ideas(){
  if(times.length)$('coverage').textContent+=' Son alım '+new Date(Math.max(...times)).toLocaleTimeString('tr-TR',{timeZone:'Europe/Istanbul',hour:'2-digit',minute:'2-digit'})+' TSİ · Canlı değil.';
  $('slip').replaceChildren()
 }
-function coupon(live,goal,min,max,market){
- if(!market)return searchSlip(live,goal,min,max,market);
- const levels=[...new Set([min,...live.flatMap(f=>f.opts.filter(t=>t.real&&t.mbs>min&&t.mbs<=max).map(t=>t.mbs))])];
- return levels.map(limit=>searchSlip(live,goal,limit,max,true)).filter(Boolean).sort((a,b)=>a.gap-b.gap||b.conf-a.conf)[0]
+function slipOptions(live,n,goal,market){
+ const mean=Math.log(goal)/n,limit=Math.max(.14,mean*.48);
+ return live.map(f=>f.opts.flatMap(t=>{
+  if(market?(!t.real||t.mbs>n):!(t.p>=.10))return [];
+  const price=market?t.real:Math.round(100/t.p)/100,log=Math.log(price),delta=log-mean;
+  return price>1&&Math.abs(delta)<=limit?[{...t,price,log,cost:(delta/limit)**2}]:[]
+ }))
 }
-function searchSlip(live,goal,min,max,market){
- // Retain nearby products and a spread of partial totals for each match count.
- const target=Math.log(goal),sets=Array.from({length:max+1},()=>new Map());
- sets[0].set(0,{sum:0,items:[],conf:0});
+function coupon(live,goal,min,max,market,previous=[]){
  let best;
- for(const f of live){
-  const opts=f.opts.filter(t=>market?t.real&&t.mbs<=min:t.p>=.10).map(t=>({...t,price:market?t.real:Math.round(100/t.p)/100})).filter(t=>t.price>1);
-  if(!opts.length)continue;
-  for(let n=max;n>0;n--){
-   const bucket=sets[n];
-   for(const prev of sets[n-1].values())for(const t of opts){
-    const sum=prev.sum+Math.log(t.price),gap=Math.abs(Math.exp(sum)-goal),conf=prev.conf+Math.log(t.p??1/t.price);
-    const key=Math.round(250*sum/Math.max(target,.1)),old=bucket.get(key);
-    const better=n>=min&&(!best||gap<best.gap-1e-10||Math.abs(gap-best.gap)<1e-10&&conf>best.conf);
-    if(!better&&((old&&old.gap<=gap)||(sum>target&&n>=min)))continue;
-    const item={sum,conf,gap,items:[...prev.items,t]};
-    if(better)best=item;
-    if(sum<target||n<min&&(!bucket.has(-1)||bucket.get(-1).sum>sum))bucket.set(sum<target?key:-1,item)
+ for(let n=min;n<=Math.min(max,live.length);n++){
+  const mean=Math.log(goal)/n,sets=Array.from({length:n+1},()=>new Map());
+  sets[0].set(0,{sum:0,cost:0,items:[]});
+  for(const options of slipOptions(live,n,goal,market)){
+   if(!options.length)continue;
+   for(const t of options)t.penalty=previous.length?Math.random()*.12+(previous.some(x=>x.m===t.m&&x.name===t.name)?1:0):0;
+   for(let k=n;k>0;k--)for(const prev of sets[k-1].values())for(const t of options){
+    const sum=prev.sum+t.log,diff=sum-k*mean;
+    if(sum>Math.log(goal*1.15)+1e-12||Math.abs(diff)>.5+mean)continue;
+    const key=Math.round(diff*80),cost=prev.cost+t.cost+t.penalty,old=sets[k].get(key);
+    if(k===n){
+     const gap=Math.abs(Math.exp(sum)-goal),score=cost/n+2*(gap/goal)**2;
+     if(gap>goal*.15+1e-10||score>=(best?.score??Infinity))continue;
+     const items=[...prev.items,t];
+     if(previous.length===n&&items.every(x=>previous.some(y=>y.m===x.m&&y.name===x.name)))continue;
+     best={items,sum,gap,score}
+    }else if(!old||cost<old.cost)sets[k].set(key,{sum,cost,items:[...prev.items,t]})
    }
   }
  }
  return best
 }
-function buildSlip(e){
+let slipRun=0;
+async function calculateSlip(pool,goal,min,max,market,previous=[]){
+ const box=$('slip'),button=$('betForm').querySelector('button'),id=++slipRun;
+ const status=document.createElement('p');
+ status.setAttribute('role','status');status.textContent='Kupon oluşturuluyor…';
+ box.prepend(status);box.inert=true;button.disabled=true;
+ const delay=new Promise(resolve=>setTimeout(resolve,2100));
+ let worker,url;
+ try{
+  const live=pool(),matches=live.map(f=>f.m);
+  const data=live.map((f,m)=>({opts:f.opts.map(({name,real,p,mbs})=>({name,real,p,mbs,m}))}));
+  const prior=previous.map(t=>({m:matches.indexOf(t.m),name:t.name}));
+  const code=[slipOptions.toString(),coupon.toString(),'onmessage=e=>postMessage(coupon(...e.data))'].join('\n');
+  url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
+  worker=new Worker(url);
+  const result=await new Promise((resolve,reject)=>{
+   worker.onmessage=e=>resolve(e.data);worker.onerror=reject;
+   worker.postMessage([data,goal,min,max,market,prior])
+  });
+  await delay;
+  if(!status.isConnected||id!==slipRun)return;
+  if(result)for(const t of result.items)t.m=matches[t.m];
+  if(result?.items.some(t=>kickoff(t.m)<=Date.now()))return null;
+  return result||null
+ }catch(error){
+  console.error(error);
+  if(status.isConnected)status.textContent='Kupon hesaplanamadı. Tekrar dene.';
+  return
+ }finally{
+  worker?.terminate();if(url)URL.revokeObjectURL(url);
+  if(id===slipRun){box.inert=false;button.disabled=false}
+  if(status.textContent==='Kupon oluşturuluyor…')status.remove()
+ }
+}
+async function buildSlip(e){
  e.preventDefault();
  const goal=Number($('goal').value.trim().replace(',','.')),[min,max]=$('range').value.split('-').map(Number),kind=$('prices').value,market=kind!=='model';
  ideas();
- if(!Number.isFinite(goal)||goal<=1||goal>1e9){$('slip').textContent='1’den büyük, en fazla 1 milyar oran gir.';return}
- const best=coupon(market&&kind!=='market'?extraChoices(available(),kind):available(),goal,min,max,market);
- if(!best){$('slip').textContent='Yeterli sayıda uygun maç yok. Maç sayısını azalt veya model oranını seç.';return}
- const total=Math.exp(best.sum);
- $('slip').innerHTML='<div class="row"><b>'+best.items.length+' maç · '+(market?'İddaa':'Tahmini model')+'</b><em>Toplam '+dec(total)+'</em></div>'+best.items.map(t=>pickLine(t,t.price)).join('')+'<p>Hedef '+dec(goal)+' · Fark '+dec(Math.abs(total-goal))+'</p><small>'+(market?'Oranlar değişebilir. Oynamadan önce İddaa bülteninden doğrula.':'Model oranı 1 / olasılıktır. Satış oranı değildir.')+' Her maçtan tek seçim. Yüksek toplam oran daha düşük tutma olasılığı demektir.</small>'
+ const box=$('slip');
+ if(!Number.isFinite(goal)||goal<=1||goal>1e9){box.textContent='1’den büyük, en fazla 1 milyar oran gir.';return}
+ const pool=()=>market&&kind!=='market'?extraChoices(available(),kind):available();
+ let best=await calculateSlip(pool,goal,min,max,market); if(best===undefined)return;
+ if(!best){box.textContent='±%15 aralığında dengeli kupon bulunamadı. Maç sayısını veya hedefi değiştir.';return}
+ const history=new Map();
+ function render(){
+  const total=Math.exp(best.sum);
+  box.innerHTML='<div class="row"><b>'+best.items.length+' maç · '+(market?'İddaa':'Tahmini model')+'</b><em>Toplam '+dec(total)+'</em></div>'+best.items.map(t=>pickLine(t,t.price)).join('')+'<p>Hedef '+dec(goal)+' · ±%15 · '+dec(goal*.85)+' – '+dec(goal*1.15)+'</p><small>'+(market?'Oranlar değişebilir. Oynamadan önce İddaa bülteninden doğrula.':'Model oranı 1 / olasılıktır. Satış oranı değildir.')+' Her maçtan tek seçim. Yüksek toplam oran daha düşük tutma olasılığı demektir.</small><div class="row slipFoot"><span></span><button type="button">Yeni kupon</button></div>';
+  const note=box.querySelector('.slipFoot span');
+  box.querySelector('.slipFoot button').onclick=async()=>{
+   const next=await calculateSlip(pool,goal,min,max,market,best.items); if(next===undefined)return;
+   if(!next){note.textContent='Farklı dengeli kupon bulunamadı.';return}
+   best=next;history.clear();render()
+  };
+  box.querySelectorAll('.tip').forEach((row,i)=>{
+   const old=best.items[i];
+   for(const same of [false,true]){
+    const btn=document.createElement('button');
+    btn.type='button';btn.textContent=same?'Bahis değiştir':'Maç değiştir';
+    row.children[same?2:0].append(btn);
+    btn.onclick=()=>{
+     const live=pool(),items=best.items;
+     if(items.some(x=>!live.some(f=>f.m===x.m))){ideas();box.textContent='Maç başladı. Yeniden kupon oluştur.';return}
+     const seen=history.get(i)||[],rest=best.sum-old.log;
+     seen.push(old);history.set(i,seen);
+     const rank=t=>t.cost+2*(Math.exp(rest+t.log)/goal-1)**2+10*seen.filter(x=>x.m===t.m&&(!same||x.name===t.name)).length;
+     const next=slipOptions(live,items.length,goal,market).flat().filter(t=>
+      (same?t.m===old.m&&t.name!==old.name:!items.some(x=>x.m===t.m))&&Math.abs(Math.exp(rest+t.log)/goal-1)<=.150000000001
+     ).sort((a,b)=>rank(a)-rank(b))[0];
+     if(!next){note.textContent='±%15 içinde uygun başka '+(same?'bahis':'maç')+' bulunamadı.';return}
+     items[i]=next;best.sum=rest+next.log;render()
+    }
+   }
+  })
+ }
+ render()
 }
 function bulletinList(m){
  const rows=m.bulletin||[];
