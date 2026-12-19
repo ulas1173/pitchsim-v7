@@ -17,6 +17,7 @@ const json=x=>JSON.stringify(x).replaceAll('<','\\u003c');
 function getData(s,key){const a=s.indexOf('const '+key+' = ');assert(a>=0);const i=s.indexOf('[',a);return JSON.parse(s.slice(i,s.indexOf('];\n',i)+1))}
 const file=fs.readFileSync(target,'utf8').replaceAll('\r\n','\n');
 const old=getData(file,'MATCHES_DATA'),archive=getData(file,'RESULT_ARCHIVE'),ledger=file.includes('const AUTO_LOG = ')?getData(file,'AUTO_LOG'):[];
+let special=file.includes('const SPECIAL_LOG = ')?getData(file,'SPECIAL_LOG'):[];
 const aiLogs=file.includes('const AI_LOG = ')?getData(file,'AI_LOG'):[];
 const archiveMap=new Map(archive.map(x=>[x.key,x]));
 const sleep=t=>new Promise(ok=>setTimeout(ok,t));
@@ -238,14 +239,14 @@ async function refreshBulletin(){
  assert.deepEqual(getData(next,'RESULT_ARCHIVE'),archive);
  assert.equal(fs.readFileSync(target,'utf8').replaceAll('\r\n','\n'),file);
  fs.writeFileSync(target+'.next',next);fs.renameSync(target+'.next',target);
- if(target==='public/index.html')fs.writeFileSync('public/data.json',json({day,seasons,matches:old,archive,aiLogs,logs:ledger}));
+ if(target==='public/index.html')fs.writeFileSync('public/data.json',json({day,seasons,special,matches:old,archive,aiLogs,logs:ledger}));
  log('İddaa bülteni güncellendi '+day)
 }
 
 function template(data,logs){
  const i=base.indexOf('const SEASONS = '),j=base.indexOf('</script>',i);
  assert(i>0&&j>i);
- return base.slice(0,i)+'const SEASONS = '+json(seasons)+';\nconst AI_LOG = '+json(aiLogs)+';\nconst AUTO_LOG = '+json(logs)+';\nconst RESULT_ARCHIVE = '+json([...archiveMap.values()])+';\nconst MATCHES_DATA = '+json(data)+';\n'+base.slice(j)
+ return base.slice(0,i)+'const SEASONS = '+json(seasons)+';\nconst SPECIAL_LOG = '+json(special)+';\nconst AI_LOG = '+json(aiLogs)+';\nconst AUTO_LOG = '+json(logs)+';\nconst RESULT_ARCHIVE = '+json([...archiveMap.values()])+';\nconst MATCHES_DATA = '+json(data)+';\n'+base.slice(j)
 }
 async function main(){
  for(const dir of ['cache','backups'])fs.mkdirSync(dir,{recursive:true});
@@ -280,6 +281,10 @@ async function main(){
  for(const code of competitions)if(!seasons.some(s=>code.startsWith(s.id+'/')))log('Veri alınamadı: '+code);const seen=new Set();
  for(const m of data){if(seen.has(m.historyKey))delete m.history;else seen.add(m.historyKey)}
  syncDoubleChance(data);
+ try{
+  special=await require('./special.cjs').refresh(seasons,day,special);
+  log('Özel bahis geçmişi '+special.length)
+ }catch(e){log('Özel bahis arşivi korundu: '+e.message)}
  const preview=path.resolve('preview.html');
  fs.writeFileSync(preview,template(data,ledger));
  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',headless:true});
@@ -309,7 +314,7 @@ async function main(){
  fs.copyFileSync(target,'backups/'+stamp+'.html');
  fs.writeFileSync('backups/'+stamp+'.json',json({version:7,entries:logs}));
  fs.copyFileSync(preview,target+'.next');fs.renameSync(target+'.next',target);
- fs.writeFileSync('public/data.json',json({day,seasons,matches:data,archive:[...archiveMap.values()],aiLogs,logs}));
+ fs.writeFileSync('public/data.json',json({day,seasons,special,matches:data,archive:[...archiveMap.values()],aiLogs,logs}));
  log('OK '+day+' maç '+data.length+' kayıt '+logs.length+' arşiv '+archiveMap.size+' bekleyen '+[...archiveMap.values()].filter(x=>x.status==='pending').length);
  if(!fixtures.length)log('Kaynak eksik');
 }

@@ -3,6 +3,7 @@
 // PitchSim V7 · Günlük veri ve doğrulanmış sonuçlar
 // Her tarih güncellemesinde önceki maçları koru. Yalnız doğrulanmış 90 dakika skorlarını ekle.
 const SEASONS = [];
+const SPECIAL_LOG = [];
 const AI_LOG = [];
 const AUTO_LOG = [];
 const RESULT_ARCHIVE = [];
@@ -1036,7 +1037,8 @@ function aiHistory(records,archive=RESULT_ARCHIVE,now=Date.now()){
   if(oldDoubleChance(t))continue;
   const id=t.key+'|'+t.start,r=finals.get(id),key=id+'|'+t.code;
   if(!r||!(slip.at<t.start)||seen.has(key))continue;
-  const win=aiResult(t.code,...r.score,r.half);
+  const observed=t.code.startsWith('special/')?SPECIAL_LOG.find(x=>x.time===t.start&&r.ids?.every((id,i)=>id==x.teams[i])&&x.score===r.score.join(' - ')):null;
+  const win=observed?observed.values[t.code.split('/')[1]]:aiResult(t.code,...r.score,r.half);
   if(win==null||t.code.startsWith('ht/')&&!(Date.parse(r.halfVerifiedAt)<=now))continue;
   seen.add(key);hits+=+win;
   const group=t.code.split('/')[0],s=stats.get(group)||{n:0,w:0,e:0};
@@ -1095,11 +1097,53 @@ function turnPanel(){
   return '<details><summary>'+(f.pass===true?'Uygun':f.pass===false?'Elendi':'Belirsiz')+' · '+esc(m.home.name)+' – '+esc(m.away.name)+' · 1/2 '+fmt(f.p12)+' · 2/1 '+fmt(f.p21)+'</summary><p>'+z[0]+' KG Yok '+fmt(f.kg)+'<br>'+z[1]+' MS 1 / X / 2 · '+[f.home,f.draw,f.away].map(fmt).join(' / ')+' · Favori olmayan '+(f.side||'belirsiz')+'<br>'+z[2]+' İY '+(f.side||'—')+' · '+fmt(f.half)+' (MS X veya aynı takımın MS oranına yakın)<br>'+z[3]+' ÇŞ X2 · '+fmt(f.x2)+'<br>'+z[4]+' 1/2 ve 2/1 açık · '+esc(new Date(m.oddsDate).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'}))+' TSİ</p></details>'
  }).join('')
 }
+function specialKey(label){
+ const labels={'Yedekten Giren Oyuncu Gol Atar':'subGoal','Maçta Kendi Kalesine Atılan Gol Olur':'own','Herhangi Bir Oyuncu 2+ Gol Atar':'multi2','Herhangi Bir Oyuncu Hat-Trick Yapar':'multi3','İki Takım da Her Yarı Korner Kullanır':'halfCorners1'};
+ if(labels[label])return labels[label];
+ let match=label.match(/^00:00-(05|10|15|20|25|30):00 Dakika Aralığında Gol Olur$/);
+ if(match)return 'early'+Number(match[1]);
+ match=label.match(/^İki Takım da En Az ([46]) Korner Kullanır$/);
+ if(match)return 'bothCorners'+match[1];
+ match=label.match(/^İki Takım da Her Yarı ([234])\+ Korner Kullanır$/);
+ return match?'halfCorners'+match[1]:null
+}
+function specialModel(m,data=SPECIAL_LOG){
+ const start=kickoff(m),ids=[m.home.id,m.away.id];
+ const history=data.filter(r=>r.league==m.leagueId&&r.time+10800000<Math.min(start,Date.now())&&r.time>=start-365*86400000);
+ const estimates={};
+ for(const key of new Set(history.flatMap(r=>Object.keys(r.values)))){
+  const rows=history.filter(r=>Number.isInteger(r.values[key]));
+  if(rows.length<24)continue;
+  const wins=rows.reduce((a,r)=>a+r.values[key],0);
+  if(wins<3||rows.length-wins<3)continue;
+  const teams=ids.map(id=>rows.filter(r=>r.teams.includes(id)).slice(-12));
+  if(teams.some(t=>t.length<2))continue;
+  const prior=(wins+1)/(rows.length+2);
+  const local=[...new Set(teams.flat())];
+  const p=(prior*16+local.reduce((a,r)=>a+r.values[key],0))/(16+local.length);
+  estimates[key]={p,n:rows.length,local:local.length}
+ }
+ return estimates
+}
+function specialPanel(){
+ let count=0;
+ const content=available().map(({m})=>{
+  const model=specialModel(m),lines=[];
+  for(const [,name,,rows] of m.bulletin||[])if(name==='Karşılaşma Özel Bahisleri')for(const [label,price] of rows){
+   const e=model[specialKey(label)];
+   if(e&&price>1){count++;lines.push('<p>'+esc(label)+' · '+aiFormat(e.p)+' · '+dec(price)+'<br><small>'+e.n+' lig maçı · '+e.local+' takım maçı</small></p>')}
+  }
+  const proxy=['corner5','corner10','corner15','cornerDouble'].map((k,i)=>model[k]?['5 dk','10 dk','15 dk','15 dk 2+'][i]+' '+aiFormat(model[k].p):'').filter(Boolean);
+  if(!lines.length&&!proxy.length)return '';
+  return '<details><summary>'+esc(m.home.name)+' – '+esc(m.away.name)+' · '+lines.length+' seçenek</summary>'+lines.join('')+(proxy.length?'<small>Kazanılan erken korner · '+proxy.join(' · ')+'. Kullanım zamanı doğrulanamadığı için kupona alınmaz.</small>':'')+'</details>'
+ }).join('');
+ $('specialPanel').innerHTML='<summary>Özel bahis analizi · '+count+' seçenek</summary><p>ESPN maç kayıtları · '+SPECIAL_LOG.length+' maç. Her bahis ayrı hesaplanır. En az 24 lig maçı, her takım için 2 maç ve olayın gerçekleştiği ve gerçekleşmediği en az üçer örnek gerekir. Tahminlerin başarısı henüz doğrulanmadı.</p>'+content
+}
 function aiPool(history){
  const trained=turnStats(RESULT_ARCHIVE)[1];
  const halves=Array.from({length:16},(_,i)=>aiHalf(i));
  return available().filter(f=>f.m.oddsProvider==='iddaa').map(({m,d,opts})=>{
-  const turn=turnScreen(m.bulletin);
+  const turn=turnScreen(m.bulletin),special=specialModel(m);
   const list=[],mass=new Map(),add=(key,p)=>mass.set(key,(mass.get(key)||0)+p);
   for(const [s,p] of d.scores){
    if(p<1e-12)break;
@@ -1114,7 +1158,7 @@ function aiPool(history){
   function offer(name,code,price,mbs,raw=mass.get(code)){
    if(!(price>1&&raw>0&&raw<=1&&Number.isFinite(price)))return;
    const group=code.split('/')[0],s=history.stats.get(group);
-   const factor=s?Math.max(.75,Math.min(1.25,(10+s.w)/(10+s.e))):1;
+   const factor=group==='special'?1:s?Math.max(.75,Math.min(1.25,(10+s.w)/(10+s.e))):1;
    if(group==='ht'&&!turn.pass)return;
    // Separate direction-specific estimates, shrunk toward the match model.
    const p=group==='ht'?(100*raw+(code==='ht/1/2'?trained.a:trained.b))/(100+trained.n):raw*factor;
@@ -1123,6 +1167,11 @@ function aiPool(history){
   for(const t of opts)offer(t.name,t.key+'/'+t.i,t.real,t.mbs,t.p);
   for(const [,name,mbs,rows] of m.bulletin||[])for(const [label,price] of rows){
    let code;
+   if(name==='Karşılaşma Özel Bahisleri'){
+    const key=specialKey(label),e=special[key];
+    if(e)offer(name+' · '+label,'special/'+key,price,mbs,e.p);
+    continue
+   }
    if(name==='Maç Skoru'&&/^\d+:\d+$/.test(label))code='score/'+label.replace(':','/');
    if(name==='1. Yarı / Maç Sonucu'&&['1/2','2/1'].includes(label))code='ht/'+label;
    const [side,what]=label.split(' ve ');
@@ -1301,14 +1350,14 @@ async function aiBuild(mode,prior=[]){
  }catch(e){console.error(e);if(status.isConnected)status.textContent='Kupon hesaplanamadı.'}
  finally{if(id===slipRun)button.disabled=false}
 }
-$('betForm').insertAdjacentHTML('beforebegin','<div id="aiModes">'+aiModes.map(([name,min,max],i)=>'<button type="button">'+name+'<small>'+['5–15 oran','2–4 oran','500+ oran','4–9 maç · Sistem'][i]+'</small></button>').join('')+'</div><small id="aiReport"></small><details id="turnPanel" style="margin-bottom:12px"></details><details style="margin-bottom:14px"><summary>Kupon geçmişi · Son 40 kayıt</summary><div id="aiList"></div></details>');
+$('betForm').insertAdjacentHTML('beforebegin','<div id="aiModes">'+aiModes.map(([name,min,max],i)=>'<button type="button">'+name+'<small>'+['5–15 oran','2–4 oran','500+ oran','4–9 maç · Sistem'][i]+'</small></button>').join('')+'</div><small id="aiReport"></small><details id="specialPanel" style="margin-bottom:12px"></details><details id="turnPanel" style="margin-bottom:12px"></details><details style="margin-bottom:14px"><summary>Kupon geçmişi · Son 40 kayıt</summary><div id="aiList"></div></details>');
 $('aiModes').querySelectorAll('button').forEach((btn,i)=>btn.onclick=()=>aiBuild(i));
 aiReport();
 $('betForm').onsubmit=buildSlip;
 $('betForm').oninput=()=>$('slip').replaceChildren();
 ideas();
-turnPanel();let liveCount=available().length;
-setInterval(()=>{const count=available().length;if(count!==liveCount){liveCount=count;ideas();turnPanel()}},30000);
+specialPanel();turnPanel();let liveCount=available().length;
+setInterval(()=>{const count=available().length;if(count!==liveCount){liveCount=count;ideas();turnPanel();specialPanel()}},30000);
 const pages=[$('studio').nextElementSibling,$('views').nextElementSibling,$('tools'),$('legend'),$('leagueView'),$('grid')],backupBox=$('logbook').nextElementSibling;
 function switchPage(index){
  [...$('views').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
