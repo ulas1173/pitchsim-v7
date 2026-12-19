@@ -328,7 +328,7 @@ function v8Panel(m){
  };
  const prices=v.prices||[],fmt=x=>x.odds.map(dec).join(' / ');
  return '<section class="v8"><b>Maç yorumu</b><p>'+esc(why)+'</p><b>Karşı görüş</b><p>'+esc(counter)+'</p>'+
- (v.ai?'<div class="v8ai"><b>OpenAI yorumu · '+stamp(v.ai.at)+'</b><p>'+esc(v.ai.analysis)+'</p><p>'+esc(v.ai.counter)+'</p><small>Otomatik yorum hata içerebilir. Tahmin yüzdelerini değiştirmez.</small></div>':'')+
+ (v.ai?'<div class="v8ai"><b>Nyxos · GPT-6.3 Astra · '+stamp(v.ai.at)+'</b><p>'+esc(v.ai.analysis)+'</p><p>'+esc(v.ai.counter)+'</p><small>Otomatik yorum hata içerebilir. Tahmin yüzdelerini değiştirmez.</small></div>':'')+
  team(m.home,v.home)+team(m.away,v.away)+(v.preview||[]).map(link).join('')+
  '<details><summary>İddaa oran hareketi · '+prices.length+' kayıt</summary><small>İlk gözlenen oran resmi açılıştan farklı olabilir. MS 1 / X / 2</small>'+prices.map(x=>'<p>'+stamp(x.at)+' · '+fmt(x)+'</p>').join('')+'</details>'+
  '<small>Fikstür ve sıralama motivasyonu kanıtlamaz. Aynı mevkideki isim kesin yedek değildir. '+(v.updated?'Son kontrol '+stamp(v.updated)+' TSİ':'Güncel bağlam eksik.')+'</small></section>'

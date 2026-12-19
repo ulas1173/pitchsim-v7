@@ -19,7 +19,7 @@ concurrency: daily-update
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,11 +33,11 @@ jobs:
           else
             node update.cjs
           fi
-      - name: Optional OpenAI match notes
+      - name: Optional Nyxos Astra match notes
         if: ${{ !inputs.publish_only }}
-        timeout-minutes: 4
+        timeout-minutes: 7
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          NYXOS_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: node reviews.cjs
       - name: Check Istanbul fixture date before publishing
         if: ${{ !inputs.publish_only }}
