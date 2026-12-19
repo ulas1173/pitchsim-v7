@@ -124,6 +124,79 @@ async function addMinutes(data){
  delete t.forms
  }
 }
+async function addTurkishOdds(data){
+ const matches=data.filter(m=>m.leagueId==='165'&&m.date===day&&(!m.odds||m.oddsProvider==='BetExplorer'));
+ if(!matches.length)return;
+ const source='https://www.betexplorer.com/football/turkey/1-lig/';
+ const normalize=s=>s.toLowerCase().replaceAll('ı','i').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/^(fatih |esenler )| (as|fk)$/g,'').replace(/^bodrumspor$/,'bodrum').trim();
+ try{
+  const res=await fetch(source,{signal:AbortSignal.timeout(9000),redirect:'error'});
+  if(!res.ok)throw Error('HTTP '+res.status);
+  const body=await res.text(),rows=new Map();
+  for(const row of body.split('</tr>')){
+   const path=row.match(/href="(\/football\/turkey\/1-lig\/[-\w]+\/\w+\/)" class="in-match"/)?.[1];
+   const odds=Array.from(row.matchAll(/data-odd="([\d.]+)"/g),a=>Number(a[1]));
+   if(path&&odds.length===3&&odds.every(v=>v>1&&v<1000)&&row.includes("'1x2'"))rows.set(path,odds)
+  }
+  let count=0;
+  for(const script of body.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)){
+   let event;try{event=JSON.parse(script[1])}catch{continue}
+   if(event['@type']!=='SportsEvent'||!event.url?.startsWith(source)||event.eventStatus!=='https://schema.org/EventScheduled')continue;
+   const start=Date.parse(event.startDate),odds=rows.get(new URL(event.url).pathname);
+   if(!odds||!(start>Date.now()))continue;
+   const [home,away]=event.name.split(' - ').map(normalize);
+   const m=matches.find(m=>start===Date.parse(m.date+'T'+m.time+':00+03:00')&&normalize(m.home.name)===home&&normalize(m.away.name)===away);
+   if(!m)continue;
+   Object.assign(m,{odds,oddsDate:new Date().toISOString(),oddsSource:event.url,oddsProvider:'BetExplorer'});count++;
+  }
+  log('BetExplorer 1. Lig 1X2 '+count+'/'+matches.length)
+ }catch(e){log('BetExplorer 1. Lig: '+e.message)}
+}
+
+const oddsLeagues={71:"tur.1",47:"eng.1",87:"esp.1",55:"ita.1",54:"ger.1",53:"fra.1",57:"ned.1",61:"por.1",48:"eng.2",42:"uefa.champions",73:"uefa.europa",10216:"uefa.europa.conf",9806:"uefa.nations",50:"uefa.euro",77:"fifa.world",78:"fifa.cwc"};
+function oddsName(name){
+ const s=String(name||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replaceAll('ı','i').replace(/[^a-z0-9]+/g,' ').replace(/\b(fc|afc|sc|sv|ac|as|fk)\b/g,'').replaceAll(' ','');
+ return ({istanbulbasaksehir:'basaksehir',erzurumbb:'erzurumspor',paderborn07:'paderborn',cologne:'1koln',mainz05:'mainz',hamburger:'hamburg'})[s]||s
+}
+function decimalOdds(value){
+ const n=Number(value);
+ if(!Number.isFinite(n)||Math.abs(n)<100)return null;
+ return round(1+(n>0?n/100:-100/n))
+}
+async function addOdds(data){
+ const rows=data.filter(m=>m.date===day&&oddsLeagues[m.leagueId]&&Date.parse(day+'T'+m.time+':00+03:00')>Date.now());
+ let found=0;
+ await pool([...new Set(rows.map(m=>m.leagueId))],async id=>{
+  const code=oddsLeagues[id],source='https://site.api.espn.com/apis/site/v2/sports/soccer/'+code+'/scoreboard?dates='+day.replaceAll('-','');
+  const res=await fetch(source,{signal:AbortSignal.timeout(10000),redirect:'error'});
+  if(!res.ok)throw Error('ESPN '+code+' '+res.status);
+  const p=await res.json(),at=new Date().toISOString();
+  if(p.leagues?.[0]?.slug!==code)return;
+  for(const m of rows.filter(m=>m.leagueId===id)){
+   const start=Date.parse(day+'T'+m.time+':00+03:00');
+   if(start<=Date.now()||(m.odds&&!m.oddsSource?.startsWith('https://site.api.espn.com/'))||m.markets?.ms)continue;
+   const matches=p.events.filter(e=>e.status?.type?.state==='pre'&&Date.parse(e.date)===start&&['home','away'].every(side=>{
+    const team=e.competitions?.[0]?.competitors?.find(v=>v.homeAway===side)?.team;
+    return oddsName(m[side].name)&&oddsName(team?.displayName)===oddsName(m[side].name)
+   }));
+   if(matches.length!==1)continue;
+   const line=matches[0].competitions[0].odds?.find(o=>o.provider?.name==='DraftKings');
+   const odds=['home','draw','away'].map(side=>decimalOdds(line?.moneyline?.[side]?.close?.odds));
+   if(!odds.every(n=>n>1))continue;
+   Object.assign(m,{odds,oddsDate:at,oddsSource:source,oddsProvider:'ESPN · DraftKings',oddsEventId:matches[0].id});found++;
+   function market(key,a,b,x,y){
+    if(m.markets?.[key]&&m.markets[key].source!==source)return;
+    if(m.markets)delete m.markets[key];
+    if(a?.line!==x||b?.line!==y)return;
+    const values=[decimalOdds(a.odds),decimalOdds(b.odds)];
+    if(values.every(n=>n>1))(m.markets??={})[key]={odds:values,source,at}
+   }
+   market('ou25',line.total?.under?.close,line.total?.over?.close,'u2.5','o2.5');
+   market('ah15',line.pointSpread?.home?.close,line.pointSpread?.away?.close,'-1.5','+1.5')
+  }
+ });
+ log('ESPN · DraftKings 1X2 '+found+'/'+data.length)
+}
 function template(data,logs){
  const i=base.indexOf('const SEASONS = '),j=base.indexOf('</script>',i);
  assert(i>0&&j>i);
@@ -157,6 +230,7 @@ async function main(){
  if(!seasons.some(s=>!s.cup))throw Error('Lig verisi eksik, önceki dosya korunuyor');
  await addMinutes(data.filter(m=>m.home.forms));
  for(const m of data)if(!m.leagueId)m.leagueId=seasons.find(v=>m.league.startsWith(v.name+' '))?.id;
+ await addOdds(data);await addTurkishOdds(data);
  for(const code of competitions)if(!seasons.some(s=>code.startsWith(s.id+'/')))log('Veri alınamadı: '+code);const seen=new Set();
  for(const m of data){if(seen.has(m.historyKey))delete m.history;else seen.add(m.historyKey)}
  const preview=path.resolve('preview.html');
