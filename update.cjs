@@ -49,7 +49,7 @@ function addDaily(records){
  for(const s of records)if(s.items.length&&s.items.every(t=>t.start>s.at)&&!aiLogs.some(x=>x.mode===s.mode&&x.items[0].key.slice(0,10)===s.items[0].key.slice(0,10)))aiLogs.push(s)
 }
 async function fillDaily(){
- if(!old.some(m=>m.oddsDate)||aiLogs.filter(s=>s.items[0].key.startsWith(day)).length>=4)return;
+ if(aiLogs.filter(s=>s.items[0].key.startsWith(day)).length>=4&&!old.some(m=>m.v8?.home?.games&&!m.v8.sample))return;
  const preview=path.resolve('preview.html');
  fs.writeFileSync(preview,template(old,ledger));
  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',headless:true});
@@ -57,13 +57,13 @@ async function fillDaily(){
   const p=await browser.newPage();await p.context().setOffline(true);
   await p.addInitScript(()=>{window.Worker=class{constructor(){throw Error('Otomatik simülasyon yasak')}}});
   await p.goto(pathToFileURL(preview).href);
-  addDaily(await p.evaluate(()=>aiDaily()))
+  await recordV8(p,old);addDaily(await p.evaluate(()=>aiDaily()))
  }finally{await browser.close()}
 }
 
 async function results(){
  for(const m of old)if(!archiveMap.has(key(m))&&m.date!==day){
- archiveMap.set(key(m),{key:key(m),start:m.date+'T'+m.time+':00+03:00',status:'pending',turn:m.oddsProvider==='iddaa'&&m.bulletin?.length&&Date.parse(m.oddsDate)<Date.parse(m.date+'T'+m.time+':00+03:00')?{
+ archiveMap.set(key(m),{key:key(m),start:m.date+'T'+m.time+':00+03:00',status:'pending',v8sample:m.v8?.sample,turn:m.oddsProvider==='iddaa'&&m.bulletin?.length&&Date.parse(m.oddsDate)<Date.parse(m.date+'T'+m.time+':00+03:00')?{
   at:m.oddsDate,rows:m.bulletin.filter(r=>['Maç Sonucu','1. Yarı Sonucu','1. Yarı / Maç Sonucu','Çifte Şans','Karşılıklı Gol'].includes(r[1]))
  }:undefined,matchUrl:m.sources[0],source:m.sources[0],leagueUrl:m.historySource,ids:[m.home.id,m.away.id],matchId:m.matchId})
  }
@@ -229,11 +229,13 @@ async function refreshBulletin(){
  if(!old.length||old.some(m=>m.date!==day)){log('Stale fixture date, starting full refresh '+day);return main()}
  const before=json(old);
  if(old.some(m=>!m.home.eloDate&&Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now()))await require('./elo.cjs').enrich(old,day,log);
+ for(const m of old)if(Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now())require('./context.cjs').trace(m);
  await addIddaa(old);syncDoubleChance(old);
  if(before===json(old)){if(old.some(m=>Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now()))throw Error('Bülten yenilenemedi');return}
  const pending=old.filter(m=>Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now());
  if(pending.length&&!pending.some(m=>m.bulletin?.length))throw Error('Detay alınamadı');
  seasons=getData(file,'SEASONS');
+ await require('./context.cjs').enrich(old,seasons,page,pool,log);
  await fillDaily();
  const next=template(old,ledger);
  assert.deepEqual(getData(next,'AUTO_LOG'),ledger);
@@ -248,6 +250,12 @@ function template(data,logs){
  const i=base.indexOf('const SEASONS = '),j=base.indexOf('</script>',i);
  assert(i>0&&j>i);
  return base.slice(0,i)+'const SEASONS = '+json(seasons)+';\nconst SPECIAL_LOG = '+json(special)+';\nconst AI_LOG = '+json(aiLogs)+';\nconst AUTO_LOG = '+json(logs)+';\nconst RESULT_ARCHIVE = '+json([...archiveMap.values()])+';\nconst MATCHES_DATA = '+json(data)+';\n'+base.slice(j)
+}
+async function recordV8(p,data){
+ const samples=await p.evaluate(()=>v8Snapshots().map((s,i)=>s&&[matches[i].matchId,s]));
+ for(const entry of samples)if(entry){
+  const m=data.find(t=>t.matchId===entry[0]);if(m?.v8&&!m.v8.sample)m.v8.sample=entry[1]
+ }
 }
 async function main(){
  for(const dir of ['cache','backups'])fs.mkdirSync(dir,{recursive:true});
@@ -283,6 +291,7 @@ async function main(){
  for(const code of competitions)if(!seasons.some(s=>code.startsWith(s.id+'/')))log('Veri alınamadı: '+code);const seen=new Set();
  for(const m of data){if(seen.has(m.historyKey))delete m.history;else seen.add(m.historyKey)}
  syncDoubleChance(data);
+ await require('./context.cjs').enrich(data,seasons,page,pool,log);
  try{
   special=await require('./special.cjs').refresh(seasons,day,special);
   log('Özel bahis geçmişi '+special.length)
@@ -296,7 +305,7 @@ async function main(){
  const errors=[];p.on('pageerror',e=>errors.push(e.message));
  await p.addInitScript(()=>{window.Worker=class{constructor(){throw Error('Otomatik simülasyon yasak')}}});
  await p.goto(pathToFileURL(preview).href);
- addDaily(await p.evaluate(()=>aiDaily()));
+ await recordV8(p,data);addDaily(await p.evaluate(()=>aiDaily()));
  logs=await p.evaluate(()=>{
  const all=entries();
  for(const m of matches){
