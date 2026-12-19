@@ -57,7 +57,7 @@ async function league(code){
  const table=p.table?.[0]?.data?.table||{},pos=id=>table.all?.find(t=>t.id==id)?.idx||20;
  assert(table.all?.length&&all.length);
  seasons.push({id,day,name:p.table[0].data.leagueName,source,
- table:table.all.map(t=>[t.name,t.played,t.wins,t.draws,t.losses,t.goalConDiff,t.pts]),
+ teamIds:Object.fromEntries(table.all.map(t=>[t.name,t.id])),table:table.all.map(t=>[t.name,t.played,t.wins,t.draws,t.losses,t.goalConDiff,t.pts]),
  games:all.map(m=>[m.round||'—',m.status.utcTime?iso(m.status.utcTime).slice(0,16):'',m.home.name,m.away.name,m.status.cancelled?'İptal':m.status.finished?m.status.scoreStr:m.status.started?'Canlı':''])});
  const rows=all.filter(x=>x.status.utcTime&&!x.status.started&&!x.status.cancelled&&iso(x.status.utcTime).startsWith(day));
  return rows.map(x=>({x,source,all,table,id,priority:(leagues.length-leagues.indexOf(code))*3-pos(x.home.id)-pos(x.away.id)+(id==='71'?100:0)}))
