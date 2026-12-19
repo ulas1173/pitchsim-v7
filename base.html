@@ -294,7 +294,7 @@ function choices(m,d){
  const [h,x,a]=d.out,kg=kgEstimate(m,d.kg).p;
  const opts=[];
 
- for(const [key,names,ps] of [['ms',['MS 1','MS X','MS 2'],d.out],['ou25',['2,5 Alt','2,5 Üst'],[1-d.over,d.over]],['btts',['KG Var','KG Yok'],[kg,1-kg]],['dc',['1X','12','X2'],[h+x,h+a,x+a]]]){
+ for(const [key,names,ps] of [['ms',['MS 1','MS X','MS 2'],d.out],['ou25',['2,5 Alt','2,5 Üst'],[1-d.over,d.over]],['btts',['KG Var','KG Yok'],[kg,1-kg]],['dc',['MS Çifte Şans · 1 veya X','MS Çifte Şans · 1 veya 2','MS Çifte Şans · X veya 2'],[h+x,h+a,x+a]]]){
   const data=m.markets?.[key],prices=data?.odds??(key==='ms'?m.odds:null);
   ps.forEach((p,i)=>{
    const price=prices?.[i],real=m.oddsProvider==="iddaa"&&Number.isFinite(price)&&price>1?price:null;
@@ -333,7 +333,7 @@ function slipOptions(live,n,goal,market){
   return price>1&&Math.abs(delta)<=limit?[{...t,price,log,cost:(delta/limit)**2}]:[]
  }))
 }
-function coupon(live,goal,min,max,market,previous=[],strict=true){
+function coupon(live,goal,min,max,market,previous=[],strict=goal<500){
  const {single,joint}=manualLimits();
  let best;
  for(let n=min;n<=Math.min(max,live.length);n++){
@@ -348,7 +348,7 @@ function coupon(live,goal,min,max,market,previous=[],strict=true){
     if(strict&&prob<joint)continue;
     const sum=prev.sum+t.log,diff=sum-k*mean;
     if(sum>Math.log(goal*1.15)+1e-12||Math.abs(diff)>.5+mean)continue;
-    const key=Math.round(diff*80),cost=prev.cost+t.cost+t.penalty+(t.p==null?6:-1.5*Math.log(t.p)+(t.p<single?2:0)),old=sets[k].get(key);
+    const key=Math.round(diff*80),cost=prev.cost+t.cost+t.penalty+(goal>=500?0:t.p==null?6:-1.5*Math.log(t.p)+(t.p<single?2:0)),old=sets[k].get(key);
     if(k===n){
      const gap=Math.abs(Math.exp(sum)-goal),score=cost/n+2*(gap/goal)**2;
      if(gap>goal*.15+1e-10||score>=(best?.score??Infinity))continue;
@@ -408,12 +408,13 @@ async function buildSlip(e){
  function propose(candidate,reset=false){
   confirmSlip(box,candidate.items,risk=>{
    best=candidate;if(reset)history.clear();render(risk)
-  })
+  },goal>=500)
  }
  function render(risk){
   const total=Math.exp(best.sum);aiManual(best.items,kind);
   box.innerHTML='<div class="row"><b>'+best.items.length+' maç · '+(market?'İddaa':'Tahmini model')+'</b><em>Toplam '+dec(total)+'</em></div>'+best.items.map(t=>pickLine(t,t.price)).join('')+'<p>Hedef '+dec(goal)+' · ±%15 · '+dec(goal*.85)+' – '+dec(goal*1.15)+'</p><small>'+(market?'Oranlar değişebilir. Oynamadan önce İddaa bülteninden doğrula.':'Model oranı 1 / olasılıktır. Satış oranı değildir.')+' Her maçtan tek seçim. Yüksek toplam oran daha düşük tutma olasılığı demektir.</small><div class="row slipFoot"><span></span><button type="button">Yeni kupon</button></div>';
-  box.firstElementChild.insertAdjacentHTML('afterend','<p class="'+(risk.ok?'':'riskText')+'">'+(risk.ok?'Model eşiği karşılandı':'Düşük veya belirsiz güven')+' · '+risk.text+'</p><small>Maçlar bağımsız varsayılmıştır. Eşikler tahminidir, kazanç garantisi vermez.</small>');
+  if(goal>=500)box.firstElementChild.insertAdjacentHTML('afterend','<p>Güven filtresi kapalı · Tümünün tutma tahmini '+(risk.prob==null?'hesaplanamadı':aiFormat(risk.prob))+'</p>');
+  else box.firstElementChild.insertAdjacentHTML('afterend','<p class="'+(risk.ok?'':'riskText')+'">'+(risk.ok?'Model eşiği karşılandı':'Düşük veya belirsiz güven')+' · '+risk.text+'</p><small>Maçlar bağımsız varsayılmıştır. Eşikler tahminidir, kazanç garantisi vermez.</small>');
   const note=box.querySelector('.slipFoot span');
   box.querySelector('.slipFoot button').onclick=async()=>{
    const next=await calculateSlip(pool,goal,min,max,market,best.items); if(next===undefined)return;
@@ -433,7 +434,7 @@ async function buildSlip(e){
      const seen=history.get(i)||[],rest=best.sum-old.log;
      seen.push(old);history.set(i,seen);
      const restP=items.reduce((a,x,j)=>i===j?a:a*(x.p??0),1),{single,joint}=manualLimits();
-     const rank=t=>(t.p==null?100:t.p<single||restP*t.p<joint?50:0)+t.cost-(t.p??0)*2+2*(Math.exp(rest+t.log)/goal-1)**2+10*seen.filter(x=>x.m===t.m&&(!same||x.name===t.name)).length;
+     const rank=t=>(goal>=500?0:t.p==null?100:t.p<single||restP*t.p<joint?50:0)+t.cost-(t.p??0)*2+2*(Math.exp(rest+t.log)/goal-1)**2+10*seen.filter(x=>x.m===t.m&&(!same||x.name===t.name)).length;
      const next=slipOptions(live,items.length,goal,market).flat().filter(t=>
       (same?t.m===old.m&&t.name!==old.name:!items.some(x=>x.m===t.m))&&Math.abs(Math.exp(rest+t.log)/goal-1)<=.150000000001
      ).sort((a,b)=>rank(a)-rank(b))[0];
@@ -486,13 +487,13 @@ function manualRisk(items){
  const text='Tümünün tutma tahmini '+(unknown?'hesaplanamadı':aiFormat(prob))+' · Kupon eşiği '+aiFormat(joint)+' · Seçim eşiği '+aiFormat(single);
  return {ok,unknown,weak,single,prob,text}
 }
-function confirmSlip(box,items,accept){
+function confirmSlip(box,items,accept,skip=false){
  const risk=manualRisk(items);
  function commit(){
   if(items.some(t=>kickoff(t.m)<=Date.now())){box.textContent='Maç başladı. Yeniden kupon oluştur.';return}
   accept(risk)
  }
- if(risk.ok){commit();return}
+ if(skip||risk.ok){commit();return}
  const prompt=document.createElement('div');
  prompt.className='riskPrompt';
  const details=items.filter(t=>!Number.isFinite(t.p)||t.p<risk.single).map(t=>{
@@ -513,7 +514,7 @@ function manualPool(kind){
  return extraChoices(live,kind,known)
 }
 function extraChoices(live,kind,known){
- const aliases={'Maç Sonucu':{'1':'MS 1','0':'MS X','2':'MS 2'},'Çifte Şans':{'1 ve 0':'1X','1 ve 2':'12','0 ve 2':'X2'},'Karşılıklı Gol':{Var:'KG Var',Yok:'KG Yok'},'Alt/Üst 2.5':{Alt:'2,5 Alt',Üst:'2,5 Üst'}};
+ const aliases={'Maç Sonucu':{'1':'MS 1','0':'MS X','2':'MS 2'},'Çifte Şans':{'1 ve 0':'MS Çifte Şans · 1 veya X','1 ve 2':'MS Çifte Şans · 1 veya 2','0 ve 2':'MS Çifte Şans · X veya 2'},'Karşılıklı Gol':{Var:'KG Var',Yok:'KG Yok'},'Alt/Üst 2.5':{Alt:'2,5 Alt',Üst:'2,5 Üst'}};
  return live.map(({m})=>{
   const opts=[];
   for(const [group,name,mbs,rows] of m.bulletin||[]){
@@ -1007,6 +1008,9 @@ function aiResult(code,x,y,half){
  }
  return null
 }
+function oldDoubleChance(t){
+ return t.code?.startsWith('dc/')&&['1X','12','X2'].includes(t.name)
+}
 function aiHistory(records,archive=RESULT_ARCHIVE,now=Date.now()){
  const finals=new Map(),stats=new Map(),seen=new Set();
  for(const r of archive){
@@ -1016,6 +1020,7 @@ function aiHistory(records,archive=RESULT_ARCHIVE,now=Date.now()){
  }
  let hits=0;
  for(const slip of records.slice().sort((a,b)=>a.at-b.at))for(const t of slip.items){
+  if(oldDoubleChance(t))continue;
   const id=t.key+'|'+t.start,r=finals.get(id),key=id+'|'+t.code;
   if(!r||!(slip.at<t.start)||seen.has(key))continue;
   const win=aiResult(t.code,...r.score,r.half);
@@ -1221,6 +1226,7 @@ function aiReport(){
   const label=aiModes[s.mode]?.[0]||'Manuel · '+s.kind;
   return '<details><summary>'+esc(new Date(s.at).toLocaleString('tr-TR'))+' · '+esc(label)+(saved.includes(s)?'':' · Günlük')+'</summary>'+
    s.items.map(t=>{
+    if(oldDoubleChance(t))return '<p>'+esc(t.key)+' · '+esc(t.name)+' · Eski kayıt, çifte şans oranı doğrulanamadı. Öğrenme dışı.</p>';
     const r=results.get(t.key+'|'+t.start);
     const ok=aiHistory([{...s,items:[t]}],r?[r]:[]);
     return '<p>'+esc(t.key)+' · '+esc(t.name)+' · '+dec(t.price)+' · '+(ok.count?(ok.hits?'Doğru':'Yanlış')+' ('+r.score.join('-')+')':t.code==='other'?'Yalnızca kayıt':'Sonuç bekleniyor')+'</p>'
@@ -1267,12 +1273,12 @@ async function aiBuild(mode,prior=[]){
       }).sort((a,b)=>b.p-a.p)[0];
       if(!alt){note.textContent='Bu kupona uygun alternatif yok.';return}
       const candidate=items.map((t,j)=>i===j?alt:t);
-      confirmSlip(box,candidate,()=>{items=candidate;show()})
+      confirmSlip(box,candidate,()=>{items=candidate;show()},mode>=2)
      }
     }
    })
   }
-  status.remove();confirmSlip(box,items,show)
+  status.remove();confirmSlip(box,items,show,mode>=2)
  }catch(e){console.error(e);if(status.isConnected)status.textContent='Kupon hesaplanamadı.'}
  finally{if(id===slipRun)button.disabled=false}
 }

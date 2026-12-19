@@ -201,7 +201,7 @@ async function addIddaa(data){
    }
    if(matches.length!==1)continue;
    const x=matches[0],markets={};
-   for(const [key,st,name,labels] of [['ms',1,'Maç Sonucu',['1','0','2']],['ou25',101,'2,5 Gol Alt/Üst',['Alt','Üst']],['btts',89,'Karşılıklı Gol',['Var','Yok']],['dc',77,'Çifte Şans',['1 ve 0','1 ve 2','0 ve 2']]]){
+   for(const [key,st,name,labels] of [['ms',1,'Maç Sonucu',['1','0','2']],['ou25',101,'2,5 Gol Alt/Üst',['Alt','Üst']],['btts',89,'Karşılıklı Gol',['Var','Yok']],['dc',92,'Çifte Şans',['1 ve 0','1 ve 2','0 ve 2']]]){
     const y=x.m?.find(v=>v.st===st&&v.s===1&&(st!==101||Number(v.sov)===2.5));
     if(!y?.o)continue;
     const odds=labels.map(n=>y.o.find(o=>o.n===n)?.odd);
@@ -214,10 +214,20 @@ async function addIddaa(data){
  }catch(e){log('iddaa: '+e.message)}
 }
 
+function syncDoubleChance(data){
+ for(const m of data){
+  if(!m.markets)continue;
+  const row=m.bulletin?.find(r=>r[1]==='Çifte Şans');
+  if(!row){delete m.markets.dc;continue}
+  const labels=['1 ve 0','1 ve 2','0 ve 2'],odds=labels.map(n=>row[3].find(x=>x[0]===n)?.[1]);
+  if(odds.every(v=>Number.isFinite(v)&&v>=1))m.markets.dc={odds,at:m.oddsDate,mbs:row[2],name:row[1],labels};
+  else delete m.markets.dc
+ }
+}
 async function refreshBulletin(){
  if(!old.length||old.some(m=>m.date!==day))return;
  const before=json(old);
- await addIddaa(old);
+ await addIddaa(old);syncDoubleChance(old);
  if(before===json(old)){if(old.some(m=>Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now()))throw Error('Bülten yenilenemedi');return}
  const pending=old.filter(m=>Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now());
  if(pending.length&&!pending.some(m=>m.bulletin?.length))throw Error('Detay alınamadı');
@@ -269,6 +279,7 @@ async function main(){
  await addIddaa(data);
  for(const code of competitions)if(!seasons.some(s=>code.startsWith(s.id+'/')))log('Veri alınamadı: '+code);const seen=new Set();
  for(const m of data){if(seen.has(m.historyKey))delete m.history;else seen.add(m.historyKey)}
+ syncDoubleChance(data);
  const preview=path.resolve('preview.html');
  fs.writeFileSync(preview,template(data,ledger));
  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',headless:true});
