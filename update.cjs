@@ -17,6 +17,7 @@ const json=x=>JSON.stringify(x).replaceAll('<','\\u003c');
 function getData(s,key){const a=s.indexOf('const '+key+' = ');assert(a>=0);const i=s.indexOf('[',a);return JSON.parse(s.slice(i,s.indexOf('];\n',i)+1))}
 const file=fs.readFileSync(target,'utf8').replaceAll('\r\n','\n');
 const old=getData(file,'MATCHES_DATA'),archive=getData(file,'RESULT_ARCHIVE'),ledger=file.includes('const AUTO_LOG = ')?getData(file,'AUTO_LOG'):[];
+const aiLogs=file.includes('const AI_LOG = ')?getData(file,'AI_LOG'):[];
 const archiveMap=new Map(archive.map(x=>[x.key,x]));
 const sleep=t=>new Promise(ok=>setTimeout(ok,t));
 async function page(url){
@@ -32,9 +33,36 @@ async function pool(items,fn){
  await Promise.all([next(),next(),next()]);return result.filter(Boolean)
 }
 const key=m=>[m.date,m.home.name,m.away.name].join(' · ');
+async function collectHalves(){
+ const missing=[...archiveMap.values()].filter(r=>r.status==='FT90'&&!r.half&&r.matchUrl&&Date.now()-Date.parse(r.start)<7*86400000);
+ await pool(missing,async r=>{
+  const p=await page(r.matchUrl),s=p.header.status;
+  if(r.matchId!=p.general.matchId||!s.finished||s.cancelled||s.awarded||s.reason.short!=='FT'||Date.parse(s.utcTime)!==Date.parse(r.start)||s.scoreStr!==r.score.join(' - ')||!r.ids.every((id,i)=>id==p.header.teams[i].id))return;
+  const h=p.content?.matchFacts?.events?.events?.find(e=>e.type==='Half'&&e.halfStrShort==='HT');
+  if(h&&[h.homeScore,h.awayScore].every((v,i)=>Number.isInteger(v)&&v>=0&&v<=r.score[i])){
+   r.half=[h.homeScore,h.awayScore];r.halfVerifiedAt=new Date().toISOString()
+  }
+ })
+}
+function addDaily(records){
+ for(const s of records)if(s.items.length&&s.items.every(t=>t.start>s.at)&&!aiLogs.some(x=>x.mode===s.mode&&x.items[0].key.slice(0,10)===s.items[0].key.slice(0,10)))aiLogs.push(s)
+}
+async function fillDaily(){
+ if(!old.some(m=>m.oddsDate)||aiLogs.filter(s=>s.items[0].key.startsWith(day)).length>=4)return;
+ const preview=path.resolve('preview.html');
+ fs.writeFileSync(preview,template(old,ledger));
+ const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',headless:true});
+ try{
+  const p=await browser.newPage();await p.context().setOffline(true);
+  await p.addInitScript(()=>{window.Worker=class{constructor(){throw Error('Otomatik simülasyon yasak')}}});
+  await p.goto(pathToFileURL(preview).href);
+  addDaily(await p.evaluate(()=>aiDaily()))
+ }finally{await browser.close()}
+}
+
 async function results(){
  for(const m of old)if(!archiveMap.has(key(m))&&m.date!==day){
- archiveMap.set(key(m),{key:key(m),start:m.date+'T'+m.time+':00+03:00',status:'pending',source:m.sources[0],leagueUrl:m.historySource,ids:[m.home.id,m.away.id],matchId:m.matchId})
+ archiveMap.set(key(m),{key:key(m),start:m.date+'T'+m.time+':00+03:00',status:'pending',matchUrl:m.sources[0],source:m.sources[0],leagueUrl:m.historySource,ids:[m.home.id,m.away.id],matchId:m.matchId})
  }
  const tables=new Map();
  await pool([...archiveMap.values()].filter(x=>x.status==='pending'&&Date.parse(x.start)+5400000<Date.now()),async r=>{
@@ -192,24 +220,26 @@ async function refreshBulletin(){
  const pending=old.filter(m=>Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now());
  if(pending.length&&!pending.some(m=>m.bulletin?.length))throw Error('Detay alınamadı');
  seasons=getData(file,'SEASONS');
+ await fillDaily();
  const next=template(old,ledger);
  assert.deepEqual(getData(next,'AUTO_LOG'),ledger);
  assert.deepEqual(getData(next,'RESULT_ARCHIVE'),archive);
  assert.equal(fs.readFileSync(target,'utf8').replaceAll('\r\n','\n'),file);
  fs.writeFileSync(target+'.next',next);fs.renameSync(target+'.next',target);
- if(target==='public/index.html')fs.writeFileSync('public/data.json',json({day,seasons,matches:old,archive,logs:ledger}));
+ if(target==='public/index.html')fs.writeFileSync('public/data.json',json({day,seasons,matches:old,archive,aiLogs,logs:ledger}));
  log('İddaa bülteni güncellendi '+day)
 }
 
 function template(data,logs){
  const i=base.indexOf('const SEASONS = '),j=base.indexOf('</script>',i);
  assert(i>0&&j>i);
- return base.slice(0,i)+'const SEASONS = '+json(seasons)+';\nconst AUTO_LOG = '+json(logs)+';\nconst RESULT_ARCHIVE = '+json([...archiveMap.values()])+';\nconst MATCHES_DATA = '+json(data)+';\n'+base.slice(j)
+ return base.slice(0,i)+'const SEASONS = '+json(seasons)+';\nconst AI_LOG = '+json(aiLogs)+';\nconst AUTO_LOG = '+json(logs)+';\nconst RESULT_ARCHIVE = '+json([...archiveMap.values()])+';\nconst MATCHES_DATA = '+json(data)+';\n'+base.slice(j)
 }
 async function main(){
  for(const dir of ['cache','backups'])fs.mkdirSync(dir,{recursive:true});
  log('Başlangıç '+day);
  await results();
+ await collectHalves();
  const leaguesFound=await pool(competitions,league);
  const fixtures=[...new Map(leaguesFound.flat().sort((a,b)=>b.priority-a.priority).map(v=>[v.x.id,v])).values()];
  const same=old[0]?.date===day;
@@ -246,6 +276,7 @@ async function main(){
  const errors=[];p.on('pageerror',e=>errors.push(e.message));
  await p.addInitScript(()=>{window.Worker=class{constructor(){throw Error('Otomatik simülasyon yasak')}}});
  await p.goto(pathToFileURL(preview).href);
+ addDaily(await p.evaluate(()=>aiDaily()));
  logs=await p.evaluate(()=>{
  const all=entries();
  for(const m of matches){
@@ -265,7 +296,7 @@ async function main(){
  fs.copyFileSync(target,'backups/'+stamp+'.html');
  fs.writeFileSync('backups/'+stamp+'.json',json({version:7,entries:logs}));
  fs.copyFileSync(preview,target+'.next');fs.renameSync(target+'.next',target);
- fs.writeFileSync('public/data.json',json({day,seasons,matches:data,archive:[...archiveMap.values()],logs}));
+ fs.writeFileSync('public/data.json',json({day,seasons,matches:data,archive:[...archiveMap.values()],aiLogs,logs}));
  log('OK '+day+' maç '+data.length+' kayıt '+logs.length+' arşiv '+archiveMap.size+' bekleyen '+[...archiveMap.values()].filter(x=>x.status==='pending').length);
  if(!fixtures.length)log('Kaynak eksik');
 }
