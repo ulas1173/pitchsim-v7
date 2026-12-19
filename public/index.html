@@ -328,6 +328,7 @@ function ideas(){
 function slipOptions(live,n,goal,market){
  const mean=Math.log(goal)/n,limit=Math.max(.14,mean*.48);
  return live.map(f=>f.opts.flatMap(t=>{
+  if(!Number.isFinite(t.p)||t.p<=0||t.p>1)return [];
   if(market?(!t.real||t.mbs>n):!(t.p>=.10))return [];
   const price=market?t.real:Math.round(100/t.p)/100,log=Math.log(price),delta=log-mean;
   return price>1&&Math.abs(delta)<=limit?[{...t,price,log,cost:(delta/limit)**2}]:[]
@@ -338,24 +339,27 @@ function coupon(live,goal,min,max,market,previous=[],strict=goal<500){
  let best;
  for(let n=min;n<=Math.min(max,live.length);n++){
   const mean=Math.log(goal)/n,sets=Array.from({length:n+1},()=>new Map());
-  sets[0].set(0,{sum:0,cost:0,prob:1,items:[]});
+  sets[0].set(0,{sum:0,cost:0,prob:1,items:[],changed:previous.length!==n});
   for(const row of slipOptions(live,n,goal,market)){
    const options=strict?row.filter(t=>t.p>=single):row;
    if(!options.length)continue;
-   for(const t of options)t.penalty=previous.length?Math.random()*.12+(previous.some(x=>x.m===t.m&&x.name===t.name)?1:0):0;
+   for(const t of options)t.fresh=!previous.some(x=>x.m===t.m&&x.name===t.name);
    for(let k=n;k>0;k--)for(const prev of sets[k-1].values())for(const t of options){
-    const prob=prev.prob*(t.p??0);
-    if(strict&&prob<joint)continue;
-    const sum=prev.sum+t.log,diff=sum-k*mean;
-    if(sum>Math.log(goal*1.15)+1e-12||Math.abs(diff)>.5+mean)continue;
-    const key=Math.round(diff*80),cost=prev.cost+t.cost+t.penalty+(goal>=500?0:t.p==null?6:-1.5*Math.log(t.p)+(t.p<single?2:0)),old=sets[k].get(key);
+    const prob=prev.prob*t.p;
+    if((strict&&prob<joint)||(best&&prob<best.prob))continue;
+    const sum=prev.sum+t.log,cost=prev.cost+t.cost,changed=prev.changed||t.fresh;
+    if(sum>Math.log(goal*1.15)+1e-12)continue;
     if(k===n){
-     const gap=Math.abs(Math.exp(sum)-goal),score=cost/n+2*(gap/goal)**2;
-     if(gap>goal*.15+1e-10||score>=(best?.score??Infinity))continue;
-     const items=[...prev.items,t];
-     if(previous.length===n&&items.every(x=>previous.some(y=>y.m===x.m&&y.name===x.name)))continue;
-     best={items,sum,gap,score}
-    }else if(!old||cost<old.cost)sets[k].set(key,{sum,cost,prob,items:[...prev.items,t]})
+     const gap=Math.abs(Math.exp(sum)-goal);
+     if(!changed||gap>goal*.15+1e-10)continue;
+     if(!best||prob>best.prob||(prob===best.prob&&cost/n<best.balance))
+      best={items:[...prev.items,t],sum,gap,prob,balance:cost/n}
+    }else{
+     // Keep the strongest partial coupon per price bucket and novelty state.
+     const key=2*Math.round((sum-k*mean)*160)+Number(changed),old=sets[k].get(key);
+     if(!old||prob>old.prob||(prob===old.prob&&cost<old.cost))
+      sets[k].set(key,{sum,cost,prob,changed,items:[...prev.items,t]})
+    }
    }
   }
  }
@@ -403,7 +407,11 @@ async function buildSlip(e){
  if(!Number.isFinite(goal)||goal<=1||goal>1e9){box.textContent='1’den büyük, en fazla 1 milyar oran gir.';return}
  const pool=()=>manualPool(kind);
  let best=await calculateSlip(pool,goal,min,max,market); if(best===undefined)return;
- if(!best){box.textContent='±%15 aralığında dengeli kupon bulunamadı. Maç sayısını veya hedefi değiştir.';return}
+ if(!best){
+  const count=pool().filter(f=>f.opts.some(t=>Number.isFinite(t.p)&&t.p>0&&(!market||t.real>1&&t.mbs<=max))).length;
+  box.textContent=count<min?'Bu kaynakta modelin değerlendirebildiği '+count+' uygun maç var. Olasılığı hesaplanamayan bahisler dışarıda bırakıldı.':'Model tahmini olan seçimlerle ±%15 aralığında dengeli kupon bulunamadı.';
+  return
+ }
  const history=new Map();
  function propose(candidate,reset=false){
   confirmSlip(box,candidate.items,risk=>{
@@ -412,7 +420,7 @@ async function buildSlip(e){
  }
  function render(risk){
   const total=Math.exp(best.sum);aiManual(best.items,kind);
-  box.innerHTML='<div class="row"><b>'+best.items.length+' maç · '+(market?'İddaa':'Tahmini model')+'</b><em>Toplam '+dec(total)+'</em></div>'+best.items.map(t=>pickLine(t,t.price)).join('')+'<p>Hedef '+dec(goal)+' · ±%15 · '+dec(goal*.85)+' – '+dec(goal*1.15)+'</p><small>'+(market?'Oranlar değişebilir. Oynamadan önce İddaa bülteninden doğrula.':'Model oranı 1 / olasılıktır. Satış oranı değildir.')+' Her maçtan tek seçim. Yüksek toplam oran daha düşük tutma olasılığı demektir.</small><div class="row slipFoot"><span></span><button type="button">Yeni kupon</button></div>';
+  box.innerHTML='<div class="row"><b>'+best.items.length+' maç · '+(market?'İddaa':'Tahmini model')+'</b><em>Toplam '+dec(total)+'</em></div>'+best.items.map(t=>pickLine(t,t.price)).join('')+'<p>Hedef '+dec(goal)+' · ±%15 · '+dec(goal*.85)+' – '+dec(goal*1.15)+'</p><small>'+(market?'Oranlar değişebilir. Oynamadan önce İddaa bülteninden doğrula.':'Model oranı 1 / olasılıktır. Satış oranı değildir.')+' Seçimler modelin ortak olasılığına göre sıralanır. Maçlar bağımsız varsayılır. Başabaş olasılığı 1 / orandır, model tahmini değildir.</small><div class="row slipFoot"><span></span><button type="button">Yeni kupon</button></div>';
   if(goal>=500)box.firstElementChild.insertAdjacentHTML('afterend','<p>Güven filtresi kapalı · Tümünün tutma tahmini '+(risk.prob==null?'hesaplanamadı':aiFormat(risk.prob))+'</p>');
   else box.firstElementChild.insertAdjacentHTML('afterend','<p class="'+(risk.ok?'':'riskText')+'">'+(risk.ok?'Model eşiği karşılandı':'Düşük veya belirsiz güven')+' · '+risk.text+'</p><small>Maçlar bağımsız varsayılmıştır. Eşikler tahminidir, kazanç garantisi vermez.</small>');
   const note=box.querySelector('.slipFoot span');
@@ -424,6 +432,11 @@ async function buildSlip(e){
   box.querySelectorAll('.tip').forEach((row,i)=>{
    const old=best.items[i];
    colorSelection(row,old.p);
+   if(market){
+    const info=document.createElement('small');info.style.display='block';
+    info.textContent='Başabaş olasılığı '+aiFormat(1/old.price);
+    row.children[1].append(info)
+   }
    for(const same of [false,true]){
     const btn=document.createElement('button');
     btn.type='button';btn.textContent=same?'Bahis değiştir':'Maç değiştir';
@@ -434,7 +447,7 @@ async function buildSlip(e){
      const seen=history.get(i)||[],rest=best.sum-old.log;
      seen.push(old);history.set(i,seen);
      const restP=items.reduce((a,x,j)=>i===j?a:a*(x.p??0),1),{single,joint}=manualLimits();
-     const rank=t=>(goal>=500?0:t.p==null?100:t.p<single||restP*t.p<joint?50:0)+t.cost-(t.p??0)*2+2*(Math.exp(rest+t.log)/goal-1)**2+10*seen.filter(x=>x.m===t.m&&(!same||x.name===t.name)).length;
+     const rank=t=>(goal<500&&(t.p<single||restP*t.p<joint)?2:0)-t.p+4*seen.filter(x=>x.m===t.m&&(!same||x.name===t.name)).length;
      const next=slipOptions(live,items.length,goal,market).flat().filter(t=>
       (same?t.m===old.m&&t.name!==old.name:!items.some(x=>x.m===t.m))&&Math.abs(Math.exp(rest+t.log)/goal-1)<=.150000000001
      ).sort((a,b)=>rank(a)-rank(b))[0];
@@ -1132,18 +1145,16 @@ function aiSystems(items){
 }
 function aiChoose(pool,mode,prior=[]){
  const [,min,max]=aiModes[mode];
- // Draw once per option so comparisons stay consistent while sorting.
  const weights=new Map();
- for(const row of pool)for(const t of row){
-  const repeat=prior.some(x=>x.m===t.m&&x.code===t.code);
-  weights.set(t,Math.log(t.p)-Math.random()*(mode===3?.18:.06)-(repeat?.45:0))
- }
+ for(const row of pool)for(const t of row)weights.set(t,Math.log(t.p));
  const rank=(a,b)=>weights.get(b)-weights.get(a);
  if(mode===3){
   const candidates=pool.flat().filter(t=>/^(ht|score)\//.test(t.code)&&t.mbs<=9).sort(rank);
   const sizes=[4,5,6,7,8,9].filter(n=>new Set(candidates.filter(t=>t.mbs<=n).map(t=>t.m)).size>=n);
   if(!sizes.length)return;
-  const n=sizes[Math.floor(Math.random()*sizes.length)];
+  const fresh=sizes.filter(n=>n!==prior.length);
+  const choices=fresh.length?fresh:sizes;
+  const n=choices[Math.floor(Math.random()*choices.length)];
   const items=[],valid=candidates.filter(t=>t.mbs<=n);
   for(const code of ['ht/2/1','ht/1/2','score/']){
    const t=valid.find(t=>t.code.startsWith(code)&&!items.some(x=>x.m===t.m));
@@ -1154,7 +1165,8 @@ function aiChoose(pool,mode,prior=[]){
  }
  // Uniform within bounded ranges. The 500+ tail has no fixed ceiling.
  const u=Math.random(),target=mode===2?min/(1-u)**1.5:min+u*(max-min);
- let best,high=-Infinity;
+ const lower=Math.max(min,target*.85),upper=Math.min(max,target*1.15);
+ let best,high=-Infinity,backup,backupQ=-Infinity;
  const levels=[...new Set(pool.flat().map(t=>t.mbs))].sort((a,b)=>a-b);
  for(const limit of levels){
   // Once MBS is met, only price and confidence matter. Snapshot each row
@@ -1169,9 +1181,16 @@ function aiChoose(pool,mode,prior=[]){
      const total=prev.total*t.price,q=prev.q+weights.get(t);
      if(total>max||q<=high)continue;
      if(total>=min&&i+1>=limit){
-      const score=q-32*Math.abs(Math.log(total/target));
-      if(score>high){high=score;best=[...prev.items,t]}
-      if(total>=target)continue
+      const fits=total>=lower&&total<=upper;
+      if((fits&&q>high)||q>backupQ){
+       const items=[...prev.items,t];
+       const same=items.length===prior.length&&items.every(x=>prior.some(y=>y.m===x.m&&y.code===x.code));
+       if(!same){
+        if(fits&&q>high){high=q;best=items}
+        if(q>backupQ){backupQ=q;backup=items}
+       }
+      }
+      if(total>=lower)continue
      }
      const key=Math.floor(45*Math.log(total));
      if(!bucket.has(key)||bucket.get(key).q<q)bucket.set(key,{total,q,items:[...prev.items,t]})
@@ -1179,7 +1198,7 @@ function aiChoose(pool,mode,prior=[]){
    }
   }
  }
- return best
+ return best||backup
 }
 function aiRecord(mode,items){
  return {mode,at:Date.now(),systems:mode===3?aiSystems(items).systems:[],items:items.map(({m,name,code,price,mbs,raw,p})=>({key:[m.date,m.home.name,m.away.name].join(' · '),start:kickoff(m),name,code,price,mbs,raw,p,oddsAt:m.oddsDate}))}
