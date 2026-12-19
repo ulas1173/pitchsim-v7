@@ -5,6 +5,9 @@ on:
     - cron: '17 0-20/2 * * *'
   workflow_dispatch:
     inputs:
+      odds_only:
+        type: boolean
+        default: false
       publish_only:
         type: boolean
         default: false
@@ -25,7 +28,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - if: ${{ !inputs.publish_only }}
         run: |
-          if [ "${{ github.event.schedule }}" = "17 0-20/2 * * *" ]; then
+          if [ "${{ inputs.odds_only }}" = "true" ] || [ "${{ github.event.schedule }}" = "17 0-20/2 * * *" ]; then
             node update.cjs today odds
           else
             node update.cjs
