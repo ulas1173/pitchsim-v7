@@ -62,7 +62,9 @@ async function fillDaily(){
 
 async function results(){
  for(const m of old)if(!archiveMap.has(key(m))&&m.date!==day){
- archiveMap.set(key(m),{key:key(m),start:m.date+'T'+m.time+':00+03:00',status:'pending',matchUrl:m.sources[0],source:m.sources[0],leagueUrl:m.historySource,ids:[m.home.id,m.away.id],matchId:m.matchId})
+ archiveMap.set(key(m),{key:key(m),start:m.date+'T'+m.time+':00+03:00',status:'pending',turn:m.oddsProvider==='iddaa'&&m.bulletin?.length&&Date.parse(m.oddsDate)<Date.parse(m.date+'T'+m.time+':00+03:00')?{
+  at:m.oddsDate,rows:m.bulletin.filter(r=>['Maç Sonucu','1. Yarı Sonucu','1. Yarı / Maç Sonucu','Çifte Şans','Karşılıklı Gol'].includes(r[1]))
+ }:undefined,matchUrl:m.sources[0],source:m.sources[0],leagueUrl:m.historySource,ids:[m.home.id,m.away.id],matchId:m.matchId})
  }
  const tables=new Map();
  await pool([...archiveMap.values()].filter(x=>x.status==='pending'&&Date.parse(x.start)+5400000<Date.now()),async r=>{

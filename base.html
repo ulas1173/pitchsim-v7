@@ -520,6 +520,7 @@ function extraChoices(live,kind,known){
    if(kind!=='all'&&kind!==group)continue;
    for(const [label,real] of rows)if(real>1){
     const title=name+' · '+label,t=known.get(m)?.get(aliases[name]?.[label]||title);
+    if(name==='1. Yarı / Maç Sonucu'&&['1/2','2/1'].includes(label)&&!t)continue;
     opts.push({m,name:title,mbs,real,p:t?.p??null,raw:t?.raw,code:t?.code})
    }
   }
@@ -1031,9 +1032,56 @@ function aiHalf(n){
  for(let i=0;i<n;i++)v=Array.from({length:i+2},(_,j)=>(v[j]||0)*.55+(v[j-1]||0)*.45);
  return v
 }
+function turnScreen(rows){
+ const get=(market,label)=>{
+  const price=rows?.find(r=>r[1]===market)?.[3]?.find(r=>r[0]===label)?.[1];
+  return Number.isFinite(price)&&price>1?price:null
+ };
+ const ms='Maç Sonucu',ht='1. Yarı / Maç Sonucu';
+ const home=get(ms,'1'),away=get(ms,'2'),draw=get(ms,'0'),kg=get('Karşılıklı Gol','Yok');
+ const side=home&&away&&home!==away?(home>away?'1':'2'):null;
+ const dog=side?Math.max(home,away):null,half=side?get('1. Yarı Sonucu',side):null;
+ const x2=get('Çifte Şans','0 ve 2'),p12=get(ht,'1/2'),p21=get(ht,'2/1');
+ const near=(a,b)=>a&&b?Math.abs(Math.round(a*100)-Math.round(b*100))<=30:null;
+ const either=(a,b)=>a||b?true:a==null||b==null?null:false;
+ const checks=[kg?kg>=2:null,near(draw,dog),either(near(half,draw),near(half,dog)),either(x2?x2>=1.8&&x2<=2:null,near(x2,kg)),!!(p12&&p21)];
+ const pass=checks.includes(false)?false:checks.includes(null)?null:true;
+ return {side,home,away,draw,kg,half,x2,p12,p21,checks,pass}
+}
+function turnStats(archive,now=Date.now()){
+ const groups=[{n:0,a:0,b:0},{n:0,a:0,b:0}],seen=new Set();
+ for(const r of archive){
+  const start=Date.parse(r.start),ft=Date.parse(r.verifiedAt),ht=Date.parse(r.halfVerifiedAt);
+  if(!r.turn||r.status!=='FT90'||!safeUrl(r.source)||seen.has(r.key)||
+     !(Date.parse(r.turn.at)<start&&start+5400000<=ft&&ft<=now&&start+5400000<=ht&&ht<=now)||
+     ![r.score,r.half].every(v=>Array.isArray(v)&&v.length===2&&v.every(x=>Number.isInteger(x)&&x>=0))||
+     r.half.some((x,i)=>x>r.score[i]))continue;
+  const f=turnScreen(r.turn.rows);
+  if(f.checks.some(x=>x==null)||!f.p12||!f.p21||!f.kg||!f.x2||!f.draw||!f.half)continue;
+  seen.add(r.key);
+  const g=groups[+f.pass];g.n++;
+  g.a+=+aiResult('ht/1/2',...r.score,r.half);g.b+=+aiResult('ht/2/1',...r.score,r.half)
+ }
+ return groups
+}
+function turnPanel(){
+ const groups=turnStats(RESULT_ARCHIVE);
+ const list=available().filter(f=>f.m.oddsProvider==='iddaa').map(({m})=>({m,f:turnScreen(m.bulletin)})).sort((a,b)=>Number(b.f.pass===true)-Number(a.f.pass===true));
+ const n=list.filter(x=>x.f.pass).length;
+ const fmt=x=>x?dec(x):'—',mark=x=>x==null?'?':x?'✓':'✗';
+ const report=groups.map((g,i)=>(i?'Filtreye uyan':'Karşılaştırma')+' · '+g.n+' maç · 1/2 '+g.a+' · 2/1 '+g.b+(g.n?' · Dönüş '+aiFormat((g.a+g.b)/g.n):'')).reverse().join('<br>');
+ $('turnPanel').innerHTML='<summary>1/2 ve 2/1 · KG Yok filtresi · '+n+' / '+list.length+' uygun</summary><p>KG Yok ≥ 2,00 · Yakınlık ≤ 0,30 · X2 1,80–2,00 veya KG Yok’a yakın · İki dönüş oranı da açık olmalı.</p><small>'+report+'<br>Yalnızca doğrulanmış devre ve maç sonuçları. %20 avantaj varsayımı doğrulanmadı.</small>'+
+ (n?'':'<p>Uygun dönüş yok. Skor kuponu yalnızca maç skorlarından oluşabilir.</p>')+
+ list.map(({m,f})=>{
+  const z=f.checks.map(mark);
+  return '<details><summary>'+(f.pass===true?'Uygun':f.pass===false?'Elendi':'Belirsiz')+' · '+esc(m.home.name)+' – '+esc(m.away.name)+' · 1/2 '+fmt(f.p12)+' · 2/1 '+fmt(f.p21)+'</summary><p>'+z[0]+' KG Yok '+fmt(f.kg)+'<br>'+z[1]+' MS 1 / X / 2 · '+[f.home,f.draw,f.away].map(fmt).join(' / ')+' · Favori olmayan '+(f.side||'belirsiz')+'<br>'+z[2]+' İY '+(f.side||'—')+' · '+fmt(f.half)+' (MS X veya aynı takımın MS oranına yakın)<br>'+z[3]+' ÇŞ X2 · '+fmt(f.x2)+'<br>'+z[4]+' 1/2 ve 2/1 açık · '+esc(new Date(m.oddsDate).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'}))+' TSİ</p></details>'
+ }).join('')
+}
 function aiPool(history){
+ const trained=turnStats(RESULT_ARCHIVE)[1];
  const halves=Array.from({length:16},(_,i)=>aiHalf(i));
  return available().filter(f=>f.m.oddsProvider==='iddaa').map(({m,d,opts})=>{
+  const turn=turnScreen(m.bulletin);
   const list=[],mass=new Map(),add=(key,p)=>mass.set(key,(mass.get(key)||0)+p);
   for(const [s,p] of d.scores){
    if(p<1e-12)break;
@@ -1049,7 +1097,10 @@ function aiPool(history){
    if(!(price>1&&raw>0&&raw<=1&&Number.isFinite(price)))return;
    const group=code.split('/')[0],s=history.stats.get(group);
    const factor=s?Math.max(.75,Math.min(1.25,(10+s.w)/(10+s.e))):1;
-   list.push({m,name,code,price,mbs:Number(mbs||1),raw,p:Math.min(.99,raw*factor)})
+   if(group==='ht'&&!turn.pass)return;
+   // Separate direction-specific estimates, shrunk toward the match model.
+   const p=group==='ht'?(100*raw+(code==='ht/1/2'?trained.a:trained.b))/(100+trained.n):raw*factor;
+   list.push({m,name,code,price,mbs:Number(mbs||1),raw,p:Math.min(.99,p)})
   }
   for(const t of opts)offer(t.name,t.key+'/'+t.i,t.real,t.mbs,t.p);
   for(const [,name,mbs,rows] of m.bulletin||[])for(const [label,price] of rows){
@@ -1225,14 +1276,14 @@ async function aiBuild(mode,prior=[]){
  }catch(e){console.error(e);if(status.isConnected)status.textContent='Kupon hesaplanamadı.'}
  finally{if(id===slipRun)button.disabled=false}
 }
-$('betForm').insertAdjacentHTML('beforebegin','<div id="aiModes">'+aiModes.map(([name,min,max],i)=>'<button type="button">'+name+'<small>'+['5–15 oran','2–4 oran','500+ oran','4–9 maç · Sistem'][i]+'</small></button>').join('')+'</div><small id="aiReport"></small><details style="margin-bottom:14px"><summary>Kupon geçmişi · Son 40 kayıt</summary><div id="aiList"></div></details>');
+$('betForm').insertAdjacentHTML('beforebegin','<div id="aiModes">'+aiModes.map(([name,min,max],i)=>'<button type="button">'+name+'<small>'+['5–15 oran','2–4 oran','500+ oran','4–9 maç · Sistem'][i]+'</small></button>').join('')+'</div><small id="aiReport"></small><details id="turnPanel" style="margin-bottom:12px"></details><details style="margin-bottom:14px"><summary>Kupon geçmişi · Son 40 kayıt</summary><div id="aiList"></div></details>');
 $('aiModes').querySelectorAll('button').forEach((btn,i)=>btn.onclick=()=>aiBuild(i));
 aiReport();
 $('betForm').onsubmit=buildSlip;
 $('betForm').oninput=()=>$('slip').replaceChildren();
 ideas();
-let liveCount=available().length;
-setInterval(()=>{const count=available().length;if(count!==liveCount){liveCount=count;ideas()}},30000);
+turnPanel();let liveCount=available().length;
+setInterval(()=>{const count=available().length;if(count!==liveCount){liveCount=count;ideas();turnPanel()}},30000);
 const pages=[$('studio').nextElementSibling,$('views').nextElementSibling,$('tools'),$('legend'),$('leagueView'),$('grid')],backupBox=$('logbook').nextElementSibling;
 function switchPage(index){
  [...$('views').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
