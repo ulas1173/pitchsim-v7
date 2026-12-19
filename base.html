@@ -165,7 +165,7 @@ function profile(t,side,g){
 function analyze(m){
  const g=group(m),h=profile(m.home,'H',g),a=profile(m.away,'A',g);
  const clubs=[m.home.clubElo,m.away.clubElo].every(Number.isFinite);
- const strength=clubs?clamp((m.home.clubElo-m.away.clubElo)/1100,-.24,.24):0;
+ const ratingsReady=clubs&&m.home.eloDate===m.away.eloDate&&m.home.eloDate<m.date;
  const env=weather(m)*(m.pitch==='Ağır'?.95:m.pitch==='Islak'?.98:1)*referee(m);
  const avg=(g.means[0]+g.means[1])/2;
  function smooth(t,key){
@@ -173,6 +173,8 @@ function analyze(m){
   const prior=Number.isFinite(t.domestic?.[key])&&k>0?(t.domestic[key]*Math.min(k,8)+avg*4)/(Math.min(k,8)+4):avg;
   return Number.isFinite(t[key])&&t[key]>=0&&t[key]<=8?(n*t[key]+3*prior)/(n+3):prior
  }
+ const xgEdge=.5*Math.log((smooth(m.home,'xG')*smooth(m.away,'xGA'))/(smooth(m.away,'xG')*smooth(m.home,'xGA')));
+ const strength=ratingsReady?clamp(.5*((m.home.clubElo-m.away.clubElo)/500-xgEdge),-.24,.24):0;
  const alt=v4(m);
  function rate(t,o,p,q,e,side,hist,w){
   const base=g.means[side]*(smooth(t,'xG')/avg)*(smooth(o,'xGA')/avg)*Math.exp(e);
@@ -181,7 +183,7 @@ function analyze(m){
  }
  const pair=w=>[rate(m.home,m.away,h,a,strength,0,alt.a,w),rate(m.away,m.home,a,h,-strength,1,alt.b,w)];
  const [x,y]=pair(0),final=pair(alt.weight);
- return {h,a,x,y,final,strength,clubs,env,rho:safeRho(...final,g.rho)}
+ return {h,a,x,y,final,strength,clubs:ratingsReady,env,rho:safeRho(...final,g.rho)}
 }
 const storageKey='pitchsim-v6-ledger';
 function syncScores(archive,now){
@@ -723,7 +725,9 @@ function panels(m,d){
   }
  }
  
- return '<section><b>Skor haritası</b><p>Satır ev sahibi · Sütun deplasman</p><div class="heat">'+cells+'</div><small>Diğer skorlar '+percent(1-shown)+'</small></section>'
+ const info=analyze(m);
+ const eloText=info.clubs?'<a target="_blank" rel="noopener" href="https://clubelo.com/'+esc(m.home.eloDate)+'">ClubElo · '+esc(m.home.eloDate)+'</a> · '+esc(m.home.name)+' '+m.home.clubElo+' / '+esc(m.away.name)+' '+m.away.clubElo:'ClubElo · Ortak tarihli iki puan bulunamadı. Güç düzeltmesi uygulanmadı.';
+ return '<section><p>'+eloText+'</p><b>Skor haritası</b><p>Satır ev sahibi · Sütun deplasman</p><div class="heat">'+cells+'</div><small>Diğer skorlar '+percent(1-shown)+'</small></section>'
 }
 
 function entries(){return JSON.parse(localStorage.getItem(storageKey)||'[]')}
@@ -933,7 +937,7 @@ document.addEventListener('change',e=>{
 
 function snapshot(m,at){
  const [a,b]=model(m),raw=analyze(m).final,d=exact(a,b,safeRho(a,b,group(m).rho));
- return {modelVersion:'7.3',key:[m.date,m.home.name,m.away.name].join(' · '),start:kickoff(m),ids:[m.home.id??null,m.away.id??null],at,league:m.historyKey,rawGoals:raw[0]+raw[1],base:exact(...raw,safeRho(...raw,group(m).rho)).out,p:d.out,over:d.over,rawKg:d.kg,kg:kgEstimate(m,d.kg).p,goals:a+b,odds:m.odds||null}
+ return {modelVersion:'7.3-elo',key:[m.date,m.home.name,m.away.name].join(' · '),start:kickoff(m),ids:[m.home.id??null,m.away.id??null],at,league:m.historyKey,rawGoals:raw[0]+raw[1],base:exact(...raw,safeRho(...raw,group(m).rho)).out,p:d.out,over:d.over,rawKg:d.kg,kg:kgEstimate(m,d.kg).p,goals:a+b,odds:m.odds||null}
 }
 function scoreReport(list){
  const rows=list.filter(e=>e.score&&e.goals>0);

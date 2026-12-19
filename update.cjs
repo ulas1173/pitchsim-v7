@@ -228,6 +228,7 @@ function syncDoubleChance(data){
 async function refreshBulletin(){
  if(!old.length||old.some(m=>m.date!==day))return;
  const before=json(old);
+ if(old.some(m=>!m.home.eloDate&&Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now()))await require('./elo.cjs').enrich(old,day,log);
  await addIddaa(old);syncDoubleChance(old);
  if(before===json(old)){if(old.some(m=>Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now()))throw Error('Bülten yenilenemedi');return}
  const pending=old.filter(m=>Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now());
@@ -277,6 +278,7 @@ async function main(){
  if(!seasons.some(s=>!s.cup))throw Error('Lig verisi eksik, önceki dosya korunuyor');
  await addMinutes(data.filter(m=>m.home.forms));
  for(const m of data)if(!m.leagueId)m.leagueId=seasons.find(v=>m.league.startsWith(v.name+' '))?.id;
+ await require('./elo.cjs').enrich(data,day,log);
  await addIddaa(data);
  for(const code of competitions)if(!seasons.some(s=>code.startsWith(s.id+'/')))log('Veri alınamadı: '+code);const seen=new Set();
  for(const m of data){if(seen.has(m.historyKey))delete m.history;else seen.add(m.historyKey)}
