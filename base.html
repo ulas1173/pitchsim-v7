@@ -1004,40 +1004,48 @@ function aiSystems(items){
 }
 function aiChoose(pool,mode,prior=[]){
  const [,min,max]=aiModes[mode];
- const quality=t=>Math.log(t.p)-(prior.some(x=>x.m===t.m&&x.code===t.code)?1:0);
- const rank=(a,b)=>quality(b)-quality(a);
- if(mode===3){
-  let chosen,confidence=-Infinity;
-  const candidates=pool.map(row=>row.filter(t=>/^(ht|score)\//.test(t.code)&&t.mbs<=9).sort(rank)).filter(row=>row.length);
-  for(let n=Math.min(9,candidates.length);n>=4;n--){
-   const items=[],valid=candidates.flat().filter(t=>t.mbs<=n).sort(rank);
-   for(const code of ['ht/2/1','ht/1/2','score/']){
-    const t=valid.find(t=>t.code.startsWith(code)&&!items.some(x=>x.m===t.m));
-    if(t)items.push(t)
-   }
-   for(const t of valid)if(items.length<n&&!items.some(x=>x.m===t.m))items.push(t);
-   if(items.length===n){
-    const value=aiSystems(items).prob;
-    if(value>confidence){confidence=value;chosen=items}
-   }
-  }
-  return chosen
+ // Draw once per option so comparisons stay consistent while sorting.
+ const weights=new Map();
+ for(const row of pool)for(const t of row){
+  const repeat=prior.some(x=>x.m===t.m&&x.code===t.code);
+  weights.set(t,Math.log(t.p)-Math.random()*(mode===3?.18:.06)-(repeat?.45:0))
  }
- // Keep the highest joint probability in each log-odds bucket, separately by MBS.
+ const rank=(a,b)=>weights.get(b)-weights.get(a);
+ if(mode===3){
+  const candidates=pool.flat().filter(t=>/^(ht|score)\//.test(t.code)&&t.mbs<=9).sort(rank);
+  const sizes=[4,5,6,7,8,9].filter(n=>new Set(candidates.filter(t=>t.mbs<=n).map(t=>t.m)).size>=n);
+  if(!sizes.length)return;
+  const n=sizes[Math.floor(Math.random()*sizes.length)];
+  const items=[],valid=candidates.filter(t=>t.mbs<=n);
+  for(const code of ['ht/2/1','ht/1/2','score/']){
+   const t=valid.find(t=>t.code.startsWith(code)&&!items.some(x=>x.m===t.m));
+   if(t)items.push(t)
+  }
+  for(const t of valid)if(items.length<n&&!items.some(x=>x.m===t.m))items.push(t);
+  return items
+ }
+ // Uniform within bounded ranges. The 500+ tail has no fixed ceiling.
+ const u=Math.random(),target=mode===2?min/(1-u)**1.5:min+u*(max-min);
  let best,high=-Infinity;
  const levels=[...new Set(pool.flat().map(t=>t.mbs))].sort((a,b)=>a-b);
  for(const limit of levels){
-  const sets=[new Map([[0,{items:[],total:1,q:0}]])];
+  // Once MBS is met, only price and confidence matter. Snapshot each row
+  // before expanding so two bets from the same match cannot be combined.
+  const sets=Array.from({length:limit+1},()=>new Map());
+  sets[0].set(0,{items:[],total:1,q:0});
   for(const row of pool){
    const choices=row.filter(t=>t.mbs<=limit&&t.price<=max&&(mode===2||t.p>=(mode===1?.63:.4)));
-   for(let i=sets.length-1;i>=0;i--){
-    for(const prev of sets[i].values())for(const t of choices){
-     const total=prev.total*t.price,q=prev.q+quality(t);
+   for(let i=limit;i>=0;i--){
+    const bucket=sets[Math.min(limit,i+1)];
+    for(const prev of [...sets[i].values()])for(const t of choices){
+     const total=prev.total*t.price,q=prev.q+weights.get(t);
      if(total>max||q<=high)continue;
      if(total>=min&&i+1>=limit){
-      high=q;best=[...prev.items,t];continue
+      const score=q-32*Math.abs(Math.log(total/target));
+      if(score>high){high=score;best=[...prev.items,t]}
+      if(total>=target)continue
      }
-     const bucket=sets[i+1]??=new Map(),key=Math.floor(30*Math.log(total));
+     const key=Math.floor(45*Math.log(total));
      if(!bucket.has(key)||bucket.get(key).q<q)bucket.set(key,{total,q,items:[...prev.items,t]})
     }
    }
