@@ -2,6 +2,7 @@ name: PitchSim daily
 on:
   schedule:
     - cron: '27 21 * * *'
+    - cron: '17 0-20/2 * * *'
   workflow_dispatch:
     inputs:
       publish_only:
@@ -23,7 +24,12 @@ jobs:
           node-version: 24
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - if: ${{ !inputs.publish_only }}
-        run: node update.cjs
+        run: |
+          if [ "${{ github.event.schedule }}" = "17 0-20/2 * * *" ]; then
+            node update.cjs today odds
+          else
+            node update.cjs
+          fi
       - name: Save verified daily data
         run: |
           git config user.name 'github-actions[bot]'
