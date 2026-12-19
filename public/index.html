@@ -90,7 +90,16 @@ dialog{overscroll-behavior:contain}#journal{min-width:0}
 #aiModes button:hover{background:#254360}#aiModes small{display:block;margin-top:5px;font-weight:400}
 #aiReport{display:block;margin:10px 0 18px}
 @media(max-width:760px){#aiModes{grid-template-columns:1fr 1fr;gap:7px}#aiModes button{font-size:14px}}
-#slip .riskText,.riskPrompt b{color:#ff9999;display:block}.riskPrompt,.riskRow{background:#ff555511;border-left:3px solid #ff7979;padding:12px!important}.riskPrompt button{margin:4px 0}#slip .riskPrompt+div{opacity:.5}</style>
+#slip .riskText,.riskPrompt b{color:#ff9999;display:block}.riskPrompt{background:#ff555511;border-left:3px solid #ff7979;padding:12px!important}.riskPrompt button{margin:4px 0}#slip .riskPrompt+div{opacity:.5}#slip [data-risk=green]{--risk:#67edaa}
+#slip [data-risk=yellow]{--risk:#ffe071}
+#slip [data-risk=orange]{--risk:#ffac59}
+#slip [data-risk=red]{--risk:#ff8088}
+#slip [data-risk=unknown]{--risk:#c8cedb}
+#slip .tip[data-risk]{border-left:4px solid var(--risk);padding-left:9px;background:color-mix(in srgb,var(--risk) 6%,transparent)}
+#slip [data-risk] strong,#slip [data-risk] em,#slip .riskLabel{color:var(--risk)}
+#slip .riskLabel{display:block;font-size:13px;margin-top:3px}
+#slip .riskPrompt{overflow-wrap:anywhere}
+</style>
 <a class="skip" href="#views">İçeriğe geç</a><nav><header><div class="brand" translate="no"><svg viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="11" fill="#00e676"/><path d="M10 29V11H23A6 6 0 0 1 23 23H16M22 29L30 21" stroke="#0b1922" stroke-width="4" fill="none"/></svg>PitchSim <em>AI V7.3</em></div><b id="date"></b></header></nav>
 <main><h1 id="mainHeading">Günün maçları</h1><p hidden id="info"></p>
 <div id="views"><button aria-pressed="true">Maçlar</button><button aria-pressed="false">Performans</button><button aria-pressed="false">Veriler</button></div><div class="row"><h2 aria-live="polite" id="title"></h2><small>Türkiye saati · TSİ</small></div><div id="grid"></div></main>
@@ -325,7 +334,7 @@ function slipOptions(live,n,goal,market){
  }))
 }
 function coupon(live,goal,min,max,market,previous=[],strict=true){
- const {single,joint}=manualLimits(goal);
+ const {single,joint}=manualLimits();
  let best;
  for(let n=min;n<=Math.min(max,live.length);n++){
   const mean=Math.log(goal)/n,sets=Array.from({length:n+1},()=>new Map());
@@ -397,19 +406,9 @@ async function buildSlip(e){
  if(!best){box.textContent='±%15 aralığında dengeli kupon bulunamadı. Maç sayısını veya hedefi değiştir.';return}
  const history=new Map();
  function propose(candidate,reset=false){
-  const risk=manualRisk(candidate.items,goal);
-  function accept(){
-   if(candidate.items.some(t=>kickoff(t.m)<=Date.now())){box.textContent='Maç başladı. Yeniden kupon oluştur.';return}
+  confirmSlip(box,candidate.items,risk=>{
    best=candidate;if(reset)history.clear();render(risk)
-  }
-  if(risk.ok){accept();return}
-  const prompt=document.createElement('div');
-  prompt.className='riskPrompt';
-  prompt.innerHTML='<b>Güvenilir kupon bulunamadı. Yine de oluşturulsun mu?</b><p>'+risk.text+'</p><p>'+(risk.unknown?risk.unknown+' seçim için model tahmini yok. ':'')+(risk.weak?risk.weak+' seçim eşik altında. ':'')+'Eşikler tahminidir.</p><button type="button">Yine de oluştur</button> <button type="button">Vazgeç</button>';
-  const old=document.createElement('div');old.inert=true;old.append(...box.childNodes);box.append(prompt,old);
-  prompt.querySelector('button').onclick=accept;
-  prompt.lastElementChild.onclick=()=>box.replaceChildren(...old.childNodes);
-  prompt.lastElementChild.focus()
+  })
  }
  function render(risk){
   const total=Math.exp(best.sum);aiManual(best.items,kind);
@@ -423,12 +422,7 @@ async function buildSlip(e){
   };
   box.querySelectorAll('.tip').forEach((row,i)=>{
    const old=best.items[i];
-   if(old.p==null||old.p<risk.single){
-    row.classList.add('riskRow');
-    const flag=document.createElement('small');flag.className='riskText';
-    flag.textContent=old.p==null?'⚠ Güven hesaplanamadı':'⚠ Düşük güven';
-    row.children[1].append(flag)
-   }
+   colorSelection(row,old.p);
    for(const same of [false,true]){
     const btn=document.createElement('button');
     btn.type='button';btn.textContent=same?'Bahis değiştir':'Maç değiştir';
@@ -438,7 +432,7 @@ async function buildSlip(e){
      if(items.some(x=>!live.some(f=>f.m===x.m))){ideas();box.textContent='Maç başladı. Yeniden kupon oluştur.';return}
      const seen=history.get(i)||[],rest=best.sum-old.log;
      seen.push(old);history.set(i,seen);
-     const restP=items.reduce((a,x,j)=>i===j?a:a*(x.p??0),1),{single,joint}=manualLimits(goal);
+     const restP=items.reduce((a,x,j)=>i===j?a:a*(x.p??0),1),{single,joint}=manualLimits();
      const rank=t=>(t.p==null?100:t.p<single||restP*t.p<joint?50:0)+t.cost-(t.p??0)*2+2*(Math.exp(rest+t.log)/goal-1)**2+10*seen.filter(x=>x.m===t.m&&(!same||x.name===t.name)).length;
      const next=slipOptions(live,items.length,goal,market).flat().filter(t=>
       (same?t.m===old.m&&t.name!==old.name:!items.some(x=>x.m===t.m))&&Math.abs(Math.exp(rest+t.log)/goal-1)<=.150000000001
@@ -469,19 +463,47 @@ function bindBulletin(m){
  $('full').ontoggle=()=>{if($('full')?.open)show()};
  $('category').onchange=show;$('lookup').oninput=show
 }
-function manualLimits(goal){
- // Heuristic screening thresholds, not measured win rates.
- const [,single,joint]=[[5,.55,.14],[15,.4,.05],[50,.3,.014],[200,.2,.003],[500,.15,.0008],[Infinity,.08,.4/goal]].find(([max])=>goal<=max);
- return {single,joint}
+function manualLimits(){return {single:.5,joint:.05}}
+function riskBand(p){
+ if(!Number.isFinite(p))return ['unknown','Güven hesaplanamadı'];
+ if(p<.35)return ['red','Çok riskli'];
+ if(p<manualLimits().single)return ['orange','Riskli'];
+ if(p<=.65)return ['yellow','Orta güven'];
+ return ['green','Yüksek güven']
 }
-function manualRisk(items,goal){
- const {single,joint}=manualLimits(goal);
- const unknown=items.filter(t=>t.p==null).length;
- const weak=items.filter(t=>t.p!=null&&t.p<single).length;
+function colorSelection(row,p){
+ const [band,label]=riskBand(p);
+ row.dataset.risk=band;
+ const flag=document.createElement('small');
+ flag.className='riskLabel';flag.textContent=label;row.children[1].append(flag)
+}
+function manualRisk(items){
+ const {single,joint}=manualLimits();
+ const unknown=items.filter(t=>!Number.isFinite(t.p)).length;
+ const weak=items.filter(t=>Number.isFinite(t.p)&&t.p<single).length;
  const prob=unknown?null:items.reduce((a,t)=>a*t.p,1);
  const ok=!unknown&&!weak&&prob>=joint;
  const text='Tümünün tutma tahmini '+(unknown?'hesaplanamadı':aiFormat(prob))+' · Kupon eşiği '+aiFormat(joint)+' · Seçim eşiği '+aiFormat(single);
  return {ok,unknown,weak,single,prob,text}
+}
+function confirmSlip(box,items,accept){
+ const risk=manualRisk(items);
+ function commit(){
+  if(items.some(t=>kickoff(t.m)<=Date.now())){box.textContent='Maç başladı. Yeniden kupon oluştur.';return}
+  accept(risk)
+ }
+ if(risk.ok){commit();return}
+ const prompt=document.createElement('div');
+ prompt.className='riskPrompt';
+ const details=items.filter(t=>!Number.isFinite(t.p)||t.p<risk.single).map(t=>{
+  const [band,label]=riskBand(t.p);
+  return '<p data-risk="'+band+'">'+esc(t.m.home.name)+' – '+esc(t.m.away.name)+' · '+esc(t.name)+' · <strong>'+label+(t.p==null?'':' '+aiFormat(t.p))+'</strong></p>'
+ }).join('');
+ prompt.innerHTML='<b>Güvenilir kupon bulunamadı. Yine de oluşturulsun mu?</b><p>'+risk.text+'</p>'+details+'<button type="button">Yine de oluştur</button> <button type="button">Vazgeç</button>';
+ const old=document.createElement('div');old.inert=true;old.append(...box.childNodes);box.append(prompt,old);
+ prompt.querySelector('button').onclick=commit;
+ prompt.lastElementChild.onclick=()=>box.replaceChildren(...old.childNodes);
+ prompt.lastElementChild.focus({preventScroll:true});prompt.scrollIntoView({block:'nearest'})
 }
 function manualPool(kind){
  const live=available();
@@ -1164,7 +1186,7 @@ async function aiBuild(mode,prior=[]){
  try{
   await new Promise(resolve=>setTimeout(resolve,40));
   const pool=aiPool(aiHistory([...AI_LOG,...aiRead()]));
-  const items=await aiSearch(pool,mode,prior);
+  let items=await aiSearch(pool,mode,prior);
   await delay;
   if(id!==slipRun||!status.isConnected)return;
   if(!items||items.some(t=>kickoff(t.m)<=Date.now())){box.textContent=title+' için yeterli uygun İddaa seçimi bulunamadı.';return}
@@ -1179,7 +1201,7 @@ async function aiBuild(mode,prior=[]){
    const note=box.querySelector('.slipFoot span');
    box.querySelector('.slipFoot button').onclick=()=>aiBuild(mode,items);
    box.querySelectorAll('.tip').forEach((row,i)=>{
-    const old=items[i];
+    const old=items[i];colorSelection(row,old.p);
     for(const same of [false,true]){
      const btn=document.createElement('button');
      btn.type='button';btn.textContent=same?'Bahis değiştir':'Maç değiştir';
@@ -1193,12 +1215,13 @@ async function aiBuild(mode,prior=[]){
         (same?t.m===old.m&&t.code!==old.code:!items.some(x=>x.m===t.m))
       }).sort((a,b)=>b.p-a.p)[0];
       if(!alt){note.textContent='Bu kupona uygun alternatif yok.';return}
-      items[i]=alt;show()
+      const candidate=items.map((t,j)=>i===j?alt:t);
+      confirmSlip(box,candidate,()=>{items=candidate;show()})
      }
     }
    })
   }
-  show()
+  status.remove();confirmSlip(box,items,show)
  }catch(e){console.error(e);if(status.isConnected)status.textContent='Kupon hesaplanamadı.'}
  finally{if(id===slipRun)button.disabled=false}
 }
