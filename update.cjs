@@ -124,6 +124,32 @@ async function addMinutes(data){
  delete t.forms
  }
 }
+async function fullMarkets(rows){
+ if(!rows.length)return;
+ const get=async path=>{
+ const r=await fetch('https://sportsbookv2.iddaa.com/sportsbook/'+path,{signal:AbortSignal.timeout(12000),redirect:'error'});
+ if(!r.ok)throw Error('HTTP '+r.status);
+ const b=await r.json();assert(b.isSuccess&&b.data);return b.data
+ };
+ const c=await get('get_market_config'),groups=new Map();
+ for(const g of Object.values(c.dmg))if(g.st===1)for(const i of g.sg)for(const k of c.dmsg[i]?.m||[])groups.set(k,g.n);
+ await pool(rows,async m=>{
+ const x=await get('event/'+Number(m.iddaaId));
+ assert(x.i===m.iddaaId&&x.sid===1&&x.s===0&&x.d*1000===Date.parse(m.date+'T'+m.time+':00+03:00')&&x.d*1000>Date.now());
+ const list=[];
+ for(const y of x.m||[]){
+ if(y.s!==1||!Array.isArray(y.o))continue;
+ const key=y.t+'_'+y.st,raw=c.m[key]?.n||('Bahis '+key);
+ const name=raw.includes('{0}')?raw.replaceAll('{0}',y.sov??''):raw+(y.sov!=null?' '+y.sov:'');
+ const group=/kombo/i.test(name)?'Kombo':groups.get(key)||'Diğer';
+ const odds=y.o.filter(z=>Number.isFinite(z.odd)&&z.odd>=1).map(z=>[z.n||String(z.no),z.odd]);
+ if(odds.length)list.push([group,name,y.mbc||m.mbs||1,odds])
+ }
+ if(list.length)m.bulletin=list
+ });
+ log('Detay '+rows.filter(m=>m.bulletin?.length).length+'/'+rows.length)
+}
+
 async function addIddaa(data){
  const source='https://www.iddaa.com/program/futbol';
  const url='https://sportsbookv2.iddaa.com/sportsbook/events?st=1&type=0&version=0&live=true';
@@ -141,7 +167,7 @@ async function addIddaa(data){
    if(m.date!==day||!(start>Date.now()))continue;
    const matches=events.filter(x=>x.sid===1&&x.s===0&&x.d*1000===start&&(!ids[m.leagueId]||x.ci===ids[m.leagueId])&&norm(x.hn)===norm(m.home.name)&&norm(x.an)===norm(m.away.name));
    if(m.oddsProvider==='iddaa'){
-    delete m.odds;delete m.oddsDate;delete m.oddsProvider;delete m.markets;delete m.oddsSource;delete m.mbs;delete m.iddaaId
+    delete m.odds;delete m.oddsDate;delete m.oddsProvider;delete m.markets;delete m.oddsSource;delete m.mbs;delete m.iddaaId;delete m.bulletin
    }
    if(matches.length!==1)continue;
    const x=matches[0],markets={};
@@ -154,7 +180,7 @@ async function addIddaa(data){
    if(!markets.ms)continue;
    Object.assign(m,{markets,odds:markets.ms.odds,oddsDate:at,oddsSource:source,oddsProvider:'iddaa',iddaaId:x.i,mbs:markets.ms.mbs});count++;
   }
-  log('iddaa MS '+count+'/'+data.length)
+  log('iddaa MS '+count+'/'+data.length);await fullMarkets(data.filter(m=>m.oddsDate===at&&m.iddaaId))
  }catch(e){log('iddaa: '+e.message)}
 }
 
@@ -162,7 +188,9 @@ async function refreshBulletin(){
  if(!old.length||old.some(m=>m.date!==day))return;
  const before=json(old);
  await addIddaa(old);
- if(before===json(old))return;
+ if(before===json(old)){if(old.some(m=>Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now()))throw Error('Bülten yenilenemedi');return}
+ const pending=old.filter(m=>Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now());
+ if(pending.length&&!pending.some(m=>m.bulletin?.length))throw Error('Detay alınamadı');
  seasons=getData(file,'SEASONS');
  const next=template(old,ledger);
  assert.deepEqual(getData(next,'AUTO_LOG'),ledger);

@@ -78,7 +78,7 @@ dialog{overscroll-behavior:contain}#journal{min-width:0}
 .card .best3{margin-top:auto}.card .team+.team{margin-bottom:14px}
 #body .best3 b{font-size:28px}#body .best3{margin-bottom:6px}
 @media(max-width:850px){#betForm{grid-template-columns:1fr 1fr;gap:9px}#ideas{grid-template-columns:1fr;gap:5px}#ideas summary{min-height:34px;padding:6px 0}#builder{padding:13px}#betForm select{font-size:14px}#betForm label{min-width:0}#body section{padding:11px}#body .row{flex-wrap:wrap}#body .tip{grid-template-columns:1fr auto 36px;font-size:13px}}
-</style>
+#full{background:#17253b;padding:8px 12px;border-radius:12px}#full input,#full select{margin:4px 0;max-width:100%}#oddsList .row{padding:7px 0;border-bottom:1px solid var(--line)}#oddsList span{flex:1;min-width:0}#slip .tip{grid-template-columns:1fr 1fr 55px}</style>
 <a class="skip" href="#views">İçeriğe geç</a><nav><header><div class="brand" translate="no"><svg viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="11" fill="#00e676"/><path d="M10 29V11H23A6 6 0 0 1 23 23H16M22 29L30 21" stroke="#0b1922" stroke-width="4" fill="none"/></svg>PitchSim <em>AI V7.3</em></div><b id="date"></b></header></nav>
 <main><h1 id="mainHeading">Günün maçları</h1><p hidden id="info"></p>
 <div id="views"><button aria-pressed="true">Maçlar</button><button aria-pressed="false">Performans</button><button aria-pressed="false">Veriler</button></div><div class="row"><h2 aria-live="polite" id="title"></h2><small>Türkiye saati · TSİ</small></div><div id="grid"></div></main>
@@ -287,7 +287,7 @@ function trio(d){
 }
 function ranked(opts){return opts.filter(t=>t.key!=='dc').sort((a,b)=>b.p-a.p)}
 function pickLine(t,price){
- return '<div class="tip"><span>'+esc(t.m.time)+' · '+esc(t.m.home.name)+' – '+esc(t.m.away.name)+'</span><b>'+esc(t.name)+' <em>'+percent(t.p)+'</em></b><span>'+(price?dec(price):'—')+'</span></div>'
+ return '<div class="tip"><span>'+esc(t.m.time)+' · '+esc(t.m.home.name)+' – '+esc(t.m.away.name)+'</span><b>'+esc(t.name)+(t.p==null?'':' <em>'+percent(t.p)+'</em>')+'</b><span>'+(price?dec(price):'—')+'</span></div>'
 }
 function available(){return [...forecasts.values()].filter(f=>!f.m.sample&&kickoff(f.m)>Date.now())}
 function ideas(){
@@ -320,7 +320,7 @@ function searchSlip(live,goal,min,max,market){
   for(let n=max;n>0;n--){
    const bucket=sets[n];
    for(const prev of sets[n-1].values())for(const t of opts){
-    const sum=prev.sum+Math.log(t.price),gap=Math.abs(Math.exp(sum)-goal),conf=prev.conf+Math.log(t.p);
+    const sum=prev.sum+Math.log(t.price),gap=Math.abs(Math.exp(sum)-goal),conf=prev.conf+Math.log(t.p??1/t.price);
     const key=Math.round(250*sum/Math.max(target,.1)),old=bucket.get(key);
     const better=n>=min&&(!best||gap<best.gap-1e-10||Math.abs(gap-best.gap)<1e-10&&conf>best.conf);
     if(!better&&((old&&old.gap<=gap)||(sum>target&&n>=min)))continue;
@@ -334,20 +334,49 @@ function searchSlip(live,goal,min,max,market){
 }
 function buildSlip(e){
  e.preventDefault();
- const goal=Number($('goal').value.trim().replace(',','.')),[min,max]=$('range').value.split('-').map(Number),market=$('prices').value==='market';
+ const goal=Number($('goal').value.trim().replace(',','.')),[min,max]=$('range').value.split('-').map(Number),kind=$('prices').value,market=kind!=='model';
  ideas();
  if(!Number.isFinite(goal)||goal<=1||goal>1e9){$('slip').textContent='1’den büyük, en fazla 1 milyar oran gir.';return}
- const best=coupon(available(),goal,min,max,market);
+ const best=coupon(market&&kind!=='market'?extraChoices(available(),kind):available(),goal,min,max,market);
  if(!best){$('slip').textContent='Yeterli sayıda uygun maç yok. Maç sayısını azalt veya model oranını seç.';return}
  const total=Math.exp(best.sum);
  $('slip').innerHTML='<div class="row"><b>'+best.items.length+' maç · '+(market?'İddaa':'Tahmini model')+'</b><em>Toplam '+dec(total)+'</em></div>'+best.items.map(t=>pickLine(t,t.price)).join('')+'<p>Hedef '+dec(goal)+' · Fark '+dec(Math.abs(total-goal))+'</p><small>'+(market?'Oranlar değişebilir. Oynamadan önce İddaa bülteninden doğrula.':'Model oranı 1 / olasılıktır. Satış oranı değildir.')+' Her maçtan tek seçim. Yüksek toplam oran daha düşük tutma olasılığı demektir.</small>'
 }
+function bulletinList(m){
+ const rows=m.bulletin||[];
+ if(!rows.length)return '';
+ const groups=[...new Set(rows.map(x=>x[0]))].sort((a,b)=>a.localeCompare(b,'tr'));
+ return '<details id="full"><summary>Tüm İddaa bahisleri · '+rows.length+' market</summary><select aria-label="Bahis kategorisi" id="category"><option value="">Tümü</option>'+groups.map(g=>'<option>'+esc(g)+'</option>').join('')+'</select> <input aria-label="Bahis ara" placeholder="Bahis veya oyuncu ara…" id="lookup"><div id="oddsList"></div></details>'
+}
+function bindBulletin(m){
+ if(!$('full'))return;
+ function show(){
+ const q=norm($('lookup').value),g=$('category').value;
+ $('oddsList').innerHTML=m.bulletin.filter(r=>!g||r[0]===g).map(([group,name,mbs,rows])=>{
+ const visible=rows.filter(([label])=>norm(group+' '+name+' '+label).includes(q));
+ return !visible.length?'':'<section><b>'+esc(name)+'</b> <small>· '+esc(group)+' · MBS '+esc(mbs)+'</small>'+visible.map(([n,v])=>'<div class="row"><span>'+esc(n)+'</span><em>'+dec(v)+'</em></div>').join('')+'</section>'
+ }).join('')||'Uygun bahis yok.'
+ }
+ $('full').ontoggle=()=>{if($('full')?.open)show()};
+ $('category').onchange=show;$('lookup').oninput=show
+}
+function extraChoices(live,kind){
+ return live.map(({m})=>{
+ const prices=new Map();
+ for(const [group,name,mbs,rows] of m.bulletin||[]){
+ if(kind!=='all'&&kind!==group)continue;
+ for(const [label,real] of rows)if(real>1&&!prices.has(real))prices.set(real,{m,name:name+' · '+label,mbs,real,p:null})
+ }
+ return {m,opts:[...prices.values()]}
+ })
+}
+
 function openMatch(m){
  const {d,opts,a,b,r}=forecasts.get(m),kg=opts.find(t=>t.name==='KG Var').p;
  $('fixture').textContent=m.home.name+' – '+m.away.name;
  const priced=opts.filter(t=>t.real),src=priced[0]?.source;
- $('body').innerHTML='<b>En olası 3 skor</b>'+trio(d)+'<small id="check">90 dakika · Model tahmini</small><section><b>AI tahminleri</b>'+ranked(opts).filter(t=>t.p>=.5).map(t=>pickLine(t,t.real)).join('')+'<small>Son sütun İddaa oranı. KG modeli geçmiş sonuçlarla seçilir.</small></section>'+render({...d,kg})+panels(m,d)+(priced.length?'<details><summary>İddaa oranları</summary>'+priced.map(t=>'<p>'+esc(t.name)+' · '+dec(t.real)+' · Model '+percent(t.p)+'</p>').join('')+'<small>'+esc((m.oddsProvider||'')+' · '+(priced[0].at?new Date(priced[0].at).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'}):''))+' '+(safeUrl(src)?'<a target="_blank" rel="noopener" href="'+esc(src)+'">Kaynak ↗</a>':'')+'</small></details>':'');
- $('modal').showModal();$('modal').scrollTop=0;
+ $('body').innerHTML='<b>En olası 3 skor</b>'+trio(d)+'<small id="check">90 dakika · Model tahmini</small>'+bulletinList(m)+'<section><b>AI tahminleri</b>'+ranked(opts).filter(t=>t.p>=.5).map(t=>pickLine(t,t.real)).join('')+'<small>Son sütun İddaa oranı. KG modeli geçmiş sonuçlarla seçilir.</small></section>'+render({...d,kg})+panels(m,d)+(priced.length?'<details><summary>İddaa oranları</summary>'+priced.map(t=>'<p>'+esc(t.name)+' · '+dec(t.real)+' · Model '+percent(t.p)+'</p>').join('')+'<small>'+esc((m.oddsProvider||'')+' · '+(priced[0].at?new Date(priced[0].at).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'}):''))+' '+(safeUrl(src)?'<a target="_blank" rel="noopener" href="'+esc(src)+'">Kaynak ↗</a>':'')+'</small></details>':'');
+ bindBulletin(m);$('modal').showModal();$('modal').scrollTop=0;
  if(kickoff(m)>Date.now())verifyScores(a,b,r)
 }
 function verifyScores(a,b,r){
@@ -799,7 +828,7 @@ function leaguePanel(){
 leagueSelect.innerHTML='<option value="">Ligler ve turnuvalar</option>'+SEASONS.map(l=>'<option value="'+esc(l.id)+'">'+esc(l.name)+'</option>').join('');
 leagueSelect.onchange=leaguePanel;
 
-$('views').insertAdjacentHTML('afterend','<div id="studio"><section id="builder"><h2>Kupon oluşturucu</h2><form id="betForm"><label>Hedef oran<input id="goal" inputmode="decimal" required value="5,00" maxlength="16"></label><label>Maç sayısı<select id="range"><option value="1-3">1–3 maç</option><option value="3-5" selected>3–5 maç</option><option value="5-10">5–10 maç</option><option value="10-20">10–20 maç</option></select></label><label>Oran kaynağı<select id="prices"><option value="market">İddaa</option><option value="model">Model tahmini</option></select></label><button>Kupon oluştur</button></form><small id="coverage"></small><div id="slip" aria-live="polite"></div></section><div id="picks"><h2>AI tahminleri</h2><div id="ideas"></div></div></div>');
+$('views').insertAdjacentHTML('afterend','<div id="studio"><section id="builder"><h2>Kupon oluşturucu</h2><form id="betForm"><label>Hedef oran<input id="goal" inputmode="decimal" required value="5,00" maxlength="16"></label><label>Maç sayısı<select id="range"><option value="1-3">1–3 maç</option><option value="3-5" selected>3–5 maç</option><option value="5-10">5–10 maç</option><option value="10-20">10–20 maç</option></select></label><label>Oran kaynağı<select id="prices"><option value="market">İddaa · Temel</option><option value="Özel">İddaa · Özel</option><option value="Kombo">İddaa · Kombo</option><option value="all">İddaa · Tümü</option><option value="model">Model tahmini</option></select></label><button>Kupon oluştur</button></form><small id="coverage"></small><div id="slip" aria-live="polite"></div></section><div id="picks"><h2>AI tahminleri</h2><div id="ideas"></div></div></div>');
 $('betForm').onsubmit=buildSlip;
 $('betForm').oninput=()=>$('slip').replaceChildren();
 ideas();
