@@ -1,4 +1,4 @@
-<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b0f19"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon.png"><title>PitchSim AI V9</title>
+<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b0f19"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon.png"><title>PitchSim AI V10</title>
 <script>
 // PitchSim V7 · Günlük veri ve doğrulanmış sonuçlar
 // Her tarih güncellemesinde önceki maçları koru. Yalnız doğrulanmış 90 dakika skorlarını ekle.
@@ -208,7 +208,7 @@ main #studio #slip .slipFoot{margin:5px 0}
 .light body #slip .tip[data-risk=red] .riskLabel,.light body #slip .tip[data-risk=orange] .riskLabel{color:#ab301e!important}
 .light body #slip .slipFoot button{background:#15803d!important;color:white!important}
 </style>
-<a class="skip" href="#views">İçeriğe geç</a><nav><header><div class="brand" translate="no"><svg viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="11" fill="#00e676"/><path d="M10 29V11H23A6 6 0 0 1 23 23H16M22 29L30 21" stroke="#0b1922" stroke-width="4" fill="none"/></svg>PitchSim <em>V9</em></div><b id="date"></b><button id="theme" type="button"></button></header></nav>
+<a class="skip" href="#views">İçeriğe geç</a><nav><header><div class="brand" translate="no"><svg viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="11" fill="#00e676"/><path d="M10 29V11H23A6 6 0 0 1 23 23H16M22 29L30 21" stroke="#0b1922" stroke-width="4" fill="none"/></svg>PitchSim <em>V10</em></div><b id="date"></b><button id="theme" type="button"></button></header></nav>
 <main><h1 id="mainHeading">Günün maçları</h1><p hidden id="info"></p>
 <div id="views"><button aria-pressed="true">Maçlar</button><button aria-pressed="false">Performans</button><button aria-pressed="false">Veriler</button></div><div class="row"><h2 aria-live="polite" id="title"></h2><small>Türkiye saati · TSİ</small></div><div id="grid"></div></main>
 <dialog id="modal"><div id="head" class="row"><b id="fixture"></b><button aria-label="Kapat" onclick="$('modal').close()">✕</button></div><div id="body"></div></dialog>
@@ -461,9 +461,36 @@ function v8Report(){
  Object.entries(f.errors).map(([name,v])=>'<p>'+esc(name)+' · '+v.n+' maçın '+v.miss+' tanesinde ilk skor yanlış.</p>').join('')+'<small>Tekrarlanan skorlar sınırlanmaz. En olası skorun yüzdesi, tek başına düşük olabilir.</small>'
 }
 
-function model(m){
+function marketGoals(m,goals,now=Date.now()){
+ const start=kickoff(m);
+ if(m.sample||m.oddsProvider!=='iddaa'||!(now<start))return goals;
+ function fair(key,n){
+  const market=m.markets?.[key],prices=market?.odds,at=Date.parse(market?.at??m.oddsDate);
+  if(!(at>0&&at<=now)||!Array.isArray(prices)||prices.length!==n||!prices.every(x=>Number.isFinite(x)&&x>1))return;
+  const sum=prices.reduce((s,x)=>s+1/x,0);
+  if(sum>=.98&&sum<=1.5)return prices.map(x=>1/x/sum)
+ }
+ const ms=fair('ms',3),ou=fair('ou25',2);
+ if(!ms||!ou)return goals;
+ // Toplam golü Üst olasılığından, paylaşımı MS 1 - MS 2 farkından çöz.
+ // Dixon-Coles düzeltmesi bu iki büyüklüğü değiştirmez.
+ function solve(lo,hi,target,value){
+  for(let i=0;i<18;i++){
+   const mid=(lo+hi)/2;
+   if(value(mid)<target)lo=mid;else hi=mid
+  }
+  return (lo+hi)/2
+ }
+ const total=solve(.2,10,ou[1],x=>1-Math.exp(-x)*(1+x+x*x/2));
+ const home=solve(Math.max(.1,total-5),Math.min(5,total-.1),ms[0]-ms[2],x=>{
+  const [h,,a]=probabilities(x,total-x,0);
+  return h-a
+ });
+ return goals.map((x,i)=>x+clamp(.35*((i?total-home:home)-x),-.45,.45))
+}
+function model(m,now=Date.now()){
  const base=baseGoals(m);
- return v8Fit.active?v8Forecast(m,base).trial:base
+ return marketGoals(m,v8Fit.active?v8Forecast(m,base).trial:base,now)
 }
 function baseGoals(m){
  const feedback=learned(m),league=leagueShift(m);
@@ -751,7 +778,7 @@ function confirmSlip(box,items,accept,skip=false){
  prompt.lastElementChild.focus({preventScroll:true});prompt.scrollIntoView({block:'nearest'})
 }
 function manualPool(kind){
- const live=available();
+ const live=available().map(f=>({...f,opts:f.opts.filter(t=>t.key!=='dc')}));
  if(kind==='model')return live;
  const known=new Map(aiPool(aiHistory([...AI_LOG,...aiRead()])).map(row=>[row[0].m,new Map(row.map(t=>[t.name,t]))]));
  if(kind==='market')return live.map(f=>({...f,opts:f.opts.map(t=>({...t,...known.get(f.m)?.get(t.name)}))}));
@@ -762,6 +789,7 @@ function extraChoices(live,kind,known){
  return live.map(({m})=>{
   const opts=[];
   for(const [group,name,mbs,rows] of m.bulletin||[]){
+   if(name.includes('Çifte Şans'))continue;
    if(kind!=='all'&&kind!==group&&!(kind==='Kombo'&&/^(Maç Sonucu ve Alt|Altı\/Üstü 2.5 ve)/.test(name)))continue;
    for(const [label,real] of rows)if(real>1){
     const title=name+' · '+label,t=known.get(m)?.get(aliases[name]?.[label]||title);
@@ -781,8 +809,8 @@ function marketTable(list){
 function openMatch(m){
  const {d,opts,a,b,r}=forecasts.get(m),kg=opts.find(t=>t.name==='KG Var').p;
  $('fixture').textContent=m.home.name+' – '+m.away.name;
- const priced=opts.filter(t=>t.real),src=priced[0]?.source;
- $('body').innerHTML='<b>En olası 3 skor</b>'+trio(d)+'<small id="check">90 dakika · Model tahmini</small>'+v8Panel(m)+bulletinList(m)+marketTable(ranked(opts).filter(t=>t.p>=.5))+render({...d,kg})+panels(m,d)+(priced.length?'<details><summary>İddaa oranları</summary>'+marketTable(priced)+'<small>'+esc((m.oddsProvider||'')+' · '+(priced[0].at?new Date(priced[0].at).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'}):''))+' '+(safeUrl(src)?'<a target="_blank" rel="noopener" href="'+esc(src)+'">Kaynak ↗</a>':'')+'</small></details>':'');
+ const priced=opts.filter(t=>t.real&&t.key!=='dc'),src=priced[0]?.source;
+ $('body').innerHTML='<b>En olası 3 skor</b>'+trio(d)+'<small id="check">90 dakika · Model tahmini</small>'+v8Panel(m)+bulletinList(m)+marketTable(ranked(opts).filter(t=>t.p>=.5))+'<details><summary>Alternatif: Çifte Şans</summary>'+marketTable(opts.filter(t=>t.key==='dc'))+'</details>'+render({...d,kg})+panels(m,d)+(priced.length?'<details><summary>İddaa oranları</summary>'+marketTable(priced)+'<small>'+esc((m.oddsProvider||'')+' · '+(priced[0].at?new Date(priced[0].at).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'}):''))+' '+(safeUrl(src)?'<a target="_blank" rel="noopener" href="'+esc(src)+'">Kaynak ↗</a>':'')+'</small></details>':'');
  bindBulletin(m);$('modal').showModal();$('modal').scrollTop=0;
  if(kickoff(m)>Date.now())verifyScores(a,b,r)
 }
@@ -811,7 +839,7 @@ function renderCards(){ forecasts.clear();$('grid').replaceChildren();matches.fo
  const level=first<.45||first-second<.10?'risk':first>=.60?'clear':'mid';
  el.dataset.level=level;
  el.dataset.over=stats.over;el.dataset.fav=first;
- el.innerHTML='<div class="clubs"><small>'+esc(m.time)+' · '+esc(m.league)+'</small>'+team(m.home)+team(m.away)+'</div><div class="best3">'+stats.scores.slice(0,2).map(([score,p])=>'<span><b>'+score+'</b>'+percent(p)+'</span>').join('')+'</div><div class="topPick"></div>';
+ el.innerHTML='<div class="clubs"><small>'+esc(m.time)+' · '+esc(m.league)+'</small>'+team(m.home)+team(m.away)+'<small class="goalPair">Gol beklentisi · '+dec(a)+' / '+dec(b)+'</small></div><div class="best3">'+stats.scores.slice(0,2).map(([score,p])=>'<span><b>'+score+'</b>'+percent(p)+'</span>').join('')+'</div><div class="topPick"></div>';
  el.onclick=()=>openMatch(m);$('grid').append(el)
 })}
 renderCards();
@@ -1001,7 +1029,7 @@ function journal(){
  })
  }catch{el.textContent='Yerel kayıt okunamadı.'}
 }
-$('grid').insertAdjacentHTML('beforebegin','<div id="tools"><select aria-label="Lig seç" id="leagueSelect"></select><input type="search" id="search" placeholder="Takım ara…" aria-label="Takım veya lig ara"><select id="sort" aria-label="Sıralama"><option value="time">Başlama saati</option><option value="fav">Favori yüzdesi</option><option value="over">2,5 Üst olasılığı</option></select><select id="confidence" aria-label="Güven filtresi"><option value="">Tüm güven düzeyleri</option><option value="clear">Belirgin favori</option><option value="mid">Orta güven</option><option value="risk">Belirsiz</option><option value="exclude">Belirsizleri gizle</option></select></div><details id="legend"><summary>İlk 2 skor ve en olası bahis nasıl okunur?</summary><p>Skorların altındaki yüzdeler model olasılıklarıdır. En olası bahis, modelin hesaplayabildiği oranlı seçenekler arasından seçilir. Oran yoksa temel model tahmini gösterilir. Maça dokunarak ayrıntıları açabilirsin.</p><p>1 ev sahibi, X beraberlik, 2 deplasman. En yüksek olasılık %45 altında veya ilk iki seçenek arasındaki fark 10 yüzde puandan azsa maç belirsizdir. %60 ve üzeri belirgin favori, kalanı orta güven olarak gösterilir. Bu etiketler tahminin doğruluk oranını ölçmez.</p></details><section id="leagueView" hidden></section><details id="logbook"><summary>Tahmin günlüğü · Öğrenme ve kalibrasyon</summary><section id="journal"></section></details>');
+$('grid').insertAdjacentHTML('beforebegin','<div id="tools"><select aria-label="Lig seç" id="leagueSelect"></select><input type="search" id="search" placeholder="Takım ara…" aria-label="Takım veya lig ara"><select id="sort" aria-label="Sıralama"><option value="time">Başlama saati</option><option value="fav">Favori yüzdesi</option><option value="over">2,5 Üst olasılığı</option></select><select id="confidence" aria-label="Güven filtresi"><option value="">Tüm güven düzeyleri</option><option value="clear">Belirgin favori</option><option value="mid">Orta güven</option><option value="risk">Belirsiz</option><option value="exclude">Belirsizleri gizle</option></select></div><details id="legend"><summary>İlk 2 skor ve en olası bahis nasıl okunur?</summary><p>Skorların altındaki yüzdeler model olasılıklarıdır. Maç kartında yalnızca maç sonucu, 2,5 Alt/Üst ve KG Var/Yok seçenekleri karşılaştırılır. Bu seçeneklerden İddaa oranı olanlar arasında model olasılığı en yüksek olan gösterilir. Oran yoksa aynı üç pazardaki model tahmini kullanılır. Maça dokunarak ayrıntıları açabilirsin.</p><p>1 ev sahibi, X beraberlik, 2 deplasman. En yüksek olasılık %45 altında veya ilk iki seçenek arasındaki fark 10 yüzde puandan azsa maç belirsizdir. %60 ve üzeri belirgin favori, kalanı orta güven olarak gösterilir. Bu etiketler tahminin doğruluk oranını ölçmez.</p></details><section id="leagueView" hidden></section><details id="logbook"><summary>Tahmin günlüğü · Öğrenme ve kalibrasyon</summary><section id="journal"></section></details>');
 if(syncNote)$('logbook').querySelector('summary').append(' · '+syncNote);
 $('logbook').ontoggle=journal;
 let cards=[...$('grid').children];
@@ -1169,14 +1197,14 @@ document.addEventListener('change',e=>{
 });
 
 function snapshot(m,at){
- const [a,b]=model(m),raw=analyze(m).final,d=exact(a,b,safeRho(a,b,group(m).rho));
- return {modelVersion:'8',key:[m.date,m.home.name,m.away.name].join(' · '),start:kickoff(m),ids:[m.home.id??null,m.away.id??null],at,league:m.historyKey,rawGoals:raw[0]+raw[1],base:exact(...raw,safeRho(...raw,group(m).rho)).out,p:d.out,over:d.over,rawKg:d.kg,kg:d.kg,goals:a+b,odds:m.odds||null}
+ const [a,b]=model(m,typeof at==='number'?at:Date.parse(at)),raw=analyze(m).final,d=exact(a,b,safeRho(a,b,group(m).rho));
+ return {modelVersion:'10',key:[m.date,m.home.name,m.away.name].join(' · '),start:kickoff(m),ids:[m.home.id??null,m.away.id??null],at,league:m.historyKey,rawGoals:raw[0]+raw[1],base:exact(...raw,safeRho(...raw,group(m).rho)).out,p:d.out,over:d.over,rawKg:d.kg,kg:d.kg,goals:a+b,odds:m.odds||null}
 }
 function scoreReport(list){
  const rows=list.filter(e=>e.score&&e.goals>0);
  if(!rows.length)return '';
  const avg=f=>rows.reduce((n,x)=>n+f(x,x.score[0]+x.score[1]),0)/rows.length;
- return '<p>V8 · '+rows.length+' maç · Brier 2,5 Üst '+avg((x,t)=>(x.over-Number(t>=3))**2).toFixed(3)+' · KG Var '+avg(x=>(x.kg-Number(x.score.every(Boolean)))**2).toFixed(3)+' · Ortalama mutlak gol hatası '+dec(avg((x,t)=>Math.abs(t-x.goals)))+'</p>'
+ return '<p>Geçmiş tahminler · '+rows.length+' maç · Brier 2,5 Üst '+avg((x,t)=>(x.over-Number(t>=3))**2).toFixed(3)+' · KG Var '+avg(x=>(x.kg-Number(x.score.every(Boolean)))**2).toFixed(3)+' · Ortalama mutlak gol hatası '+dec(avg((x,t)=>Math.abs(t-x.goals)))+'</p>'
 }
 function validateLog(list){
  if(!Array.isArray(list)||list.length>50000)throw Error('Geçersiz liste');
@@ -1418,7 +1446,7 @@ function aiPool(history){
    const p=group==='ht'?(100*raw+(code==='ht/1/2'?trained.a:trained.b))/(100+trained.n):raw;
    list.push({m,name,code,price,mbs:Number(mbs||1),raw,p:Math.min(1,p),quality:s?.n>=10?factor:1,league:m.leagueId,tired:[m.home,m.away].some(t=>t.rest!=null&&t.rest<=3)||[m.v8?.home,m.v8?.away].some(t=>t?.rotation>=4)})
   }
-  for(const t of opts)offer(t.name,t.key+'/'+t.i,t.real,t.mbs,t.p);
+  for(const t of opts)if(t.key!=='dc')offer(t.name,t.key+'/'+t.i,t.real,t.mbs,t.p);
   for(const [,name,mbs,rows] of m.bulletin||[])for(const [label,price] of rows){
    let code;
    if(name==='Karşılaşma Özel Bahisleri'){
@@ -1830,10 +1858,13 @@ Array.from($('views').children,(b,i)=>b.onclick=()=>switchPage(i));switchPage(0)
 $('title').textContent=matches.length+' karşılaşma · '+SEASONS.length+' organizasyon';
 
 function showTopPicks(){
- const top=new Map(aiPool(aiHistory(AI_LOG)).map(([t])=>[t.m,t]))
+ const core=['ms','ou25','btts']
+ const top=new Map(aiPool(aiHistory(AI_LOG)).map(row=>[row[0].m,row.find(t=>core.includes(t.code.split('/')[0]))]))
  matches.forEach((m,i)=>{
-  const t=top.get(m),pick=t||forecasts.get(m).opts.slice().sort((a,b)=>b.p-a.p)[0]
-  cards[i].querySelector('.topPick').innerHTML='<small>'+(t?'İddaa · En olası':'Model · Oran yok')+'</small><strong>'+esc(pick.name.replace(/^Karşılaşma Özel Bahisleri · /,"").replace(" Dakika Aralığında Gol Olur"," dk gol olur"))+'</strong><b>'+percent(pick.p)+'</b>'+(t?' · '+dec(t.price):'')
+  const t=top.get(m),pick=t||forecasts.get(m)?.opts?.filter(o=>core.includes(o.key)&&Number.isFinite(o.p)).sort((a,b)=>b.p-a.p)[0]
+  const slot=cards[i].querySelector('.topPick')
+  if(!pick){slot.textContent='Tahmin yok';return}
+  slot.innerHTML='<small>'+(t?'İddaa · En olası':'Model · Oran yok')+'</small><strong>'+esc(pick.name)+'</strong><b>'+percent(pick.p)+'</b>'+(t?' · '+dec(t.price):'')
  })
 }
 showTopPicks()

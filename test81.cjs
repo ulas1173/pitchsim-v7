@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs')
 const html=fs.readFileSync('base.html','utf8')
-assert(html.includes('<title>PitchSim AI V9</title>'))
-assert(html.includes('PitchSim <em>V9</em>'))
+assert(html.includes('<title>PitchSim AI V10</title>'))
+assert(html.includes('PitchSim <em>V10</em>'))
 const script=html.slice(html.lastIndexOf('<script>')+8,html.lastIndexOf('</script>'))
 function fn(name){
  const a=script.indexOf('function '+name+'(')
@@ -24,6 +24,19 @@ const marketPool=Array.from({length:5},(_,i)=>[
 ])
 assert(aiChoose(marketPool,0).every(t=>t.code==='ms/0'))
 assert(aiChoose(marketPool,0).length>0)
+const showTopPicks=new Function('matches','cards','forecasts','aiPool','aiHistory','AI_LOG','esc','percent','dec',fn('showTopPicks')+'\nshowTopPicks()')
+for(const key of ['ms','ou25','btts',null]){
+ const matches=[{},{}],slots=[{},{}],cards=slots.map(slot=>({querySelector:()=>slot}))
+ const opts=[{key:'dc',name:'Çifte Şans',p:.94},{key:'combo',name:'Kombine',p:.80}]
+ if(key)opts.push({key,name:key,p:.61})
+ const priced=opts.map(o=>({...o,m:matches[0],code:o.key+'/0',price:1.5}))
+ const forecasts=new Map(matches.map(m=>[m,{opts}]))
+ showTopPicks(matches,cards,forecasts,()=>[priced],()=>[],[],String,String,String)
+ if(key){
+  assert(slots[0].innerHTML.includes('İddaa')&&slots[0].innerHTML.includes('<strong>'+key+'</strong>'))
+  assert(slots[1].innerHTML.includes('Model')&&slots[1].innerHTML.includes('<strong>'+key+'</strong>'))
+ }else for(const slot of slots)assert.equal(slot.textContent,'Tahmin yok')
+}
 assert(manualLimits(101).single<manualLimits(100).single)
 const games=['İptal','','1 - 0'].map((s,i)=>[i,'2026-12-1'+i+'T17:00','A','B',s])
 assert.equal(checkSeason({games,table:[['A',1,1,0,0,1,3]]},'2026-12-13').length,2)
@@ -35,4 +48,17 @@ assert.equal(comboFit([r],6000001).size,0)
 const d=require('./public/data.json')
 for(const s of d.seasons)assert(Object.values(s.teamIds).every(id=>typeof id==='string'))
 for(const m of d.matches)if(m.odds||m.bulletin?.length)assert.equal(m.oddsProvider,'iddaa')
-console.log('V9 checks passed')
+const exact=new Function('tau',fn('exact')+';return exact')(()=>1)
+for(const [a,b,expected] of [[1.5,1.2,'1 – 1'],[2.4,.7,'2 – 0'],[.8,2.2,'0 – 2']]){
+ const d=exact(a,b,0)
+ assert.equal(d.scores[0][0],expected)
+ assert(Math.abs(d.total-1)<1e-9)
+ assert(Math.abs(d.out.reduce((p,q)=>p+q,0)-1)<1e-9)
+}
+const blend=new Function('kickoff','clamp','tau',fn('probabilities')+';'+fn('marketGoals')+';return marketGoals')(()=>3000,(x,a,b)=>Math.min(b,Math.max(a,x)),()=>1)
+const fixture={oddsProvider:'iddaa',markets:{ms:{odds:[1.25,5,8],at:new Date(1000).toISOString()},ou25:{odds:[1.9,1.9],at:new Date(1000).toISOString()}}}
+const baseline=[1.3,1.3],adjusted=blend(fixture,baseline,2000)
+assert(adjusted[0]>adjusted[1]&&adjusted.every(x=>Math.abs(x-1.3)<=.450001))
+for(const time of [500,3000])assert.deepEqual(blend(fixture,baseline,time),baseline)
+assert.deepEqual(blend({...fixture,markets:{}},baseline,2000),baseline)
+console.log('V10 checks passed')
