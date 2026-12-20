@@ -486,7 +486,7 @@ function marketGoals(m,goals,now=Date.now()){
   const [h,,a]=probabilities(x,total-x,0);
   return h-a
  });
- return goals.map((x,i)=>x+clamp(.35*((i?total-home:home)-x),-.45,.45))
+ return [home,total-home]
 }
 function model(m,now=Date.now()){
  const base=baseGoals(m);

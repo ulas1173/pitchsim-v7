@@ -58,7 +58,9 @@ for(const [a,b,expected] of [[1.5,1.2,'1 – 1'],[2.4,.7,'2 – 0'],[.8,2.2,'0 �
 const blend=new Function('kickoff','clamp','tau',fn('probabilities')+';'+fn('marketGoals')+';return marketGoals')(()=>3000,(x,a,b)=>Math.min(b,Math.max(a,x)),()=>1)
 const fixture={oddsProvider:'iddaa',markets:{ms:{odds:[1.25,5,8],at:new Date(1000).toISOString()},ou25:{odds:[1.9,1.9],at:new Date(1000).toISOString()}}}
 const baseline=[1.3,1.3],adjusted=blend(fixture,baseline,2000)
-assert(adjusted[0]>adjusted[1]&&adjusted.every(x=>Math.abs(x-1.3)<=.450001))
+assert(adjusted[0]>adjusted[1])
+assert.deepEqual(blend(fixture,[.4,3.2],2000),adjusted)
+assert(Math.abs(exact(...adjusted,0).over-.5)<.0001)
 for(const time of [500,3000])assert.deepEqual(blend(fixture,baseline,time),baseline)
 assert.deepEqual(blend({...fixture,markets:{}},baseline,2000),baseline)
 console.log('V10 checks passed')
