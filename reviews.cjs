@@ -1,6 +1,22 @@
 const fs=require('node:fs'),{chromium}=require('playwright-core'),{pathToFileURL}=require('node:url');
 const model='gpt-6.3-astra',endpoint='https://api.nyxos.shop/v1/chat/completions';
-const bill={requests:0,input:0,output:0,cached:0};
+const bill={requests:0,input:0,output:0,cached:0,write30:0,write12:0};
+function charge(b){
+ const fresh=Math.max(0,b.input-b.cached-b.write30-b.write12);
+ return (8*fresh+.4*b.cached+10*b.write30+20*b.write12+40*b.output)/1e6
+}
+function account(u){
+ const p=u.prompt_tokens_details||{},w=u.cache_creation||{};
+ const c30=Number(w.ephemeral_30m_input_tokens??p.cache_write_30m_tokens??0);
+ const c12=Number(w.ephemeral_12h_input_tokens??p.cache_write_12h_tokens??0);
+ const hit=Number(p.cached_tokens??u.cache_read_input_tokens??0);
+ bill.requests++;
+ bill.input+=Number(u.prompt_tokens||0);bill.output+=Number(u.completion_tokens||0);
+ bill.cached+=hit;bill.write30+=c30;bill.write12+=c12;
+ if(!u.prompt_tokens||!u.completion_tokens||Number(p.cache_creation_tokens??u.cache_creation_input_tokens??0)>c30+c12)bill.partial=true;
+ console.log('NYXOS_USAGE',JSON.stringify(bill),'estimated USD',charge(bill).toFixed(6))
+}
+
 function facts(m){
  const v=m.v8;
  function side(t,s={}){
@@ -17,8 +33,7 @@ async function ask(prompt,input,max){
  const res=await fetch(endpoint,{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+process.env.NYXOS_KEY,'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(90000)});
  if(!res.ok)throw Error('HTTP '+res.status);
  const d=await res.json(),u=d.usage||{};
- bill.requests++;bill.input+=Number(u.prompt_tokens||0);bill.output+=Number(u.completion_tokens||0);bill.cached+=Number(u.prompt_tokens_details?.cached_tokens||0);
- console.log('NYXOS_USAGE',JSON.stringify(bill));
+ account(u);
  const text=d.choices?.[0]?.message?.content||'';
  try{return JSON.parse(text.replace(/^\s*```(?:json)?/i,'').replace(/```\s*$/,'').trim())}
  catch{throw Error('Invalid JSON')}
@@ -91,19 +106,36 @@ async function run(){
  }
  if(pending.length)await next(1);
  if(!failed)await Promise.all([next(5),next(5)]);
- let selected=[];
- if(!failed&&live.length&&!d.matches.some(m=>m.v8?.selectionDay===d.day)&&Date.now()<deadline){
+ const selected=d.matches.flatMap(m=>m.v8?.choices||[]);
+ const beforeCount=selected.length;
+ const attempted=d.matches.some(m=>m.v8?.secondPass===d.day);
+ const key=ids=>ids.map(pair=>pair.join('/')).sort().join('|');
+ if(!failed&&live.length&&selected.length<8&&!attempted&&Date.now()<deadline){
   try{
-   const options=await candidates(path);
+   const options=(await candidates(path)).filter(o=>selected.filter(x=>x.mode===o.mode).length<2&&!selected.some(x=>key(x.ids)===key(o.ids))).map((o,i)=>({...o,id:i+100*beforeCount}));
+   if(beforeCount)live[0].v8.secondPass=d.day;
    if(options.length){
     const notes=live.filter(m=>m.v8.ai).map(m=>[m.home.name,m.away.name,m.v8.ai.analysis,m.v8.ai.counter]);
-    const output=await ask('Her mod için en güçlü iki farklı adayın id numarasını sırayla seç. 0 dengeli, 1 düşük risk, 2 sürpriz, 3 skor sistemi. Seçim zorunlu ama güvenilirlik iddiası yok. Bir kategoride tek seçenek varsa birini seç. Modellerin maç değerlendirmesi ve karşı görüş, kadro belirsizliği, alternatiflerin gerekçeleri ve olasılıklarını dikkate al. Aynı skor tekrarı sınırlı değil. legs = ev, deplasman, bahis, olasılık, oran, riskler. Her seçimde tek bir eşleşmeye ilişkin somut taktik dayanağı ve bir belirsizliği Türkçe kısaca açıkla. Maç sayısı, kupon id, yüzde, skor, oran ve sistem tarifini gerekçeye yazma. Sadece JSON döndür: {"0":[{"id":0,"reason":"..."},{"id":1,"reason":"..."}],"1":[...],"2":[...],"3":[...]}.', {notes,options:options.map(({id,mode,legs})=>({id,mode,legs}))},4200);
+    const output=beforeCount?{}:await ask('Her mod için en güçlü iki farklı adayın id numarasını sırayla seç. 0 dengeli, 1 düşük risk, 2 sürpriz, 3 skor sistemi. Seçim zorunlu ama güvenilirlik iddiası yok. Bir kategoride tek seçenek varsa birini seç. Modellerin maç değerlendirmesi ve karşı görüş, kadro belirsizliği, alternatiflerin gerekçeleri ve olasılıklarını dikkate al. Aynı skor tekrarı sınırlı değil. legs = ev, deplasman, bahis, olasılık, oran, riskler. Her seçimde tek bir eşleşmeye ilişkin somut taktik dayanağı ve bir belirsizliği Türkçe kısaca açıkla. Maç sayısı, kupon id, yüzde, skor, oran ve sistem tarifini gerekçeye yazma. Sadece JSON döndür: {"0":[{"id":0,"reason":"..."},{"id":1,"reason":"..."}],"1":[...],"2":[...],"3":[...]}.', {notes,options:options.map(({id,mode,legs})=>({id,mode,legs}))},4200);
     for(let mode=0;mode<4;mode++)for(const pick of output[mode]||[]){
      const o=options.find(x=>x.mode===mode&&x.id===Number(pick.id));
      if(!o||!clean(pick.reason)||selected.some(s=>s.id===o.id)||selected.filter(s=>s.mode===mode).length>=2)continue;
      selected.push({id:o.id,ids:o.ids,mode,reason:pick.reason,at:Date.now()})
     }
-    if(selected.length){
+    if(selected.length<8&&Date.now()<deadline){
+     live[0].v8.secondPass=d.day;
+     const rest=options.filter(o=>!selected.some(s=>key(s.ids)===key(o.ids))&&selected.filter(s=>s.mode===o.mode).length<2);
+     if(rest.length){
+      const groups=[0,1,2,3].map(mode=>({mode,needed:2-selected.filter(s=>s.mode===mode).length,options:rest.filter(o=>o.mode===mode).map(({id,legs})=>({id,legs}))})).filter(x=>x.needed&&x.options.length);
+      const extra=await ask('Her gruptan needed kadar farklı kupon id seç. Sadece mevcut id kullan. 0 dengeli, 1 az riskli, 2 sürpriz, 3 skor. Tüm gruplar için tek JSON: {"picks":[{"id":123,"reason":"Türkçe futbol gerekçesi ve ters senaryo"}]}. Seçim satırları ev, deplasman, bahis, olasılık, oran, risk. Aynı skoru cezalandırma. Gerekçede sayı, id ya da oran yazma.',{groups,notes:notes.filter(n=>rest.some(o=>o.legs.some(l=>l[0]===n[0])))},2400);
+      for(const pick of extra.picks||[]){
+       const o=rest.find(x=>x.id===Number(pick.id));
+       if(!o||!clean(pick.reason)||selected.some(s=>s.id===o.id)||selected.filter(s=>s.mode===o.mode).length>=2)continue;
+       selected.push({id:o.id,ids:o.ids,mode:o.mode,reason:pick.reason,at:Date.now()})
+      }
+     }
+    }
+    if(selected.length>beforeCount){
      for(const m of d.matches)if(m.v8)delete m.v8.choices;
      live[0].v8.choices=selected;live[0].v8.selectionDay=d.day;
      await archiveChoices(path,d)
@@ -112,10 +144,11 @@ async function run(){
   }catch(e){error(e)}
  }
  console.log('NYXOS_DONE',done,'reviews',selected.map(x=>x.mode).join(','),'modes',JSON.stringify(bill));
- if(!done&&!selected.length)return;
+ if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'\nNyxos · '+bill.requests+' istek · '+bill.input+' giriş · '+bill.cached+' önbellek okuma · '+bill.output+' çıkış · Tahmini '+charge(bill).toFixed(5)+' USD. Yalnız bildirilen tokenlar.\n');
+ if(!done&&selected.length===beforeCount&&!bill.requests)return;
  const json=x=>JSON.stringify(x).replaceAll('<','\\u003c');
  const updated=html.replace(/const AI_LOG = .*?;(?=\r?\n)/,()=> 'const AI_LOG = '+json(d.aiLogs)+';').replace(/const MATCHES_DATA = .*?;(?=\r?\n)/,()=> 'const MATCHES_DATA = '+json(d.matches)+';');
- if(updated===html)throw Error('Template mismatch');
+ if(updated===html)return;
  fs.writeFileSync(path,updated);fs.writeFileSync('public/data.json',json(d))
 }
 if(require.main===module)run().catch(()=>{console.error('Review step failed');process.exitCode=1});
