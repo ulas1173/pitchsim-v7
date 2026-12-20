@@ -1426,6 +1426,17 @@ function aiReport(){
  }).join('');
  $('aiReport').textContent='Günlük analiz · '+AI_LOG.length+' otomatik kupon · Bu tarayıcıda '+saved.length+' kupon · Doğrulanan benzersiz seçimlerde '+h.hits+'/'+h.count+' doğru. '+(h.count?'Bahis türü ağırlıkları sonuçlara göre güncellendi.':'Öğrenme için doğrulanmış sonuç bekleniyor.')
 }
+function astraCoupon(mode,pool,prior){
+ const options=pool.flat(),[,lo,hi]=aiModes[mode];
+ for(const pick of matches.flatMap(m=>m.v8?.choices||[])){
+  if(pick.mode!==mode)continue;
+  const items=pick.ids.map(([id,code])=>options.find(t=>String(t.m.matchId)===id&&t.code===code));
+  if(items.some(t=>!t||t.mbs>items.length)||new Set(items.map(t=>t.m)).size!==items.length)continue;
+  if(prior.length===items.length&&items.every(t=>prior.some(x=>x.m===t.m&&x.code===t.code)))continue;
+  const total=items.reduce((z,t)=>z*t.price,1);
+  if(total>=lo&&total<=hi)return {items,pick}
+ }
+}
 async function aiBuild(mode,prior=[]){
  const box=$('slip'),id=++slipRun,button=$('betForm').querySelector('button');
  const [title,min,max]=aiModes[mode];
@@ -1435,18 +1446,21 @@ async function aiBuild(mode,prior=[]){
  try{
   await new Promise(resolve=>setTimeout(resolve,40));
   const pool=aiPool(aiHistory([...AI_LOG,...aiRead()]));
-  let items=await aiSearch(pool,mode,prior);
+  let astra=astraCoupon(mode,pool,prior);
+  let items=astra?.items||await aiSearch(pool,mode,prior);
   await delay;
   if(id!==slipRun||!status.isConnected)return;
   if(!items||items.some(t=>kickoff(t.m)<=Date.now())){box.textContent=title+' için yeterli uygun İddaa seçimi bulunamadı.';return}
   function show(){
    const total=items.reduce((a,t)=>a*t.price,1),prob=items.reduce((a,t)=>a*t.p,1),sys=mode===3?aiSystems(items):null;
    const record=aiRecord(mode,items);
+   record.engine=astra?'Nyxos Astra':'PitchSim';
    let warning='';
    try{localStorage.setItem(aiKey,JSON.stringify([...aiRead(),record]));aiReport()}catch{warning='Tarayıcıya kaydedilemedi.'}
    box.innerHTML='<div class="row"><b>'+title+' · '+items.length+' maç</b><em>'+(sys?'Tüm maçların çarpımı ':'Toplam ')+dec(total)+'</em></div>'+
     (sys?'<p>Sistem '+sys.systems.join('-')+' gir · '+sys.combinations+' kolon</p><small>En az '+sys.systems[0]+' doğru tahmini '+aiFormat(sys.prob)+'. Çarpım sistem getirisi değildir. Kolon sayısı maliyeti artırır.</small>':'<p>Tümünün tutma tahmini '+aiFormat(prob)+'</p>')+
     items.map(t=>pickLine(t,t.price)).join('')+'<small>İddaa · Canlı değil. Olasılıklar maçların bağımsız olduğu varsayımına dayanır. '+(mode>=2?'Çok yüksek risk. ':'')+(items.some(t=>t.code.startsWith('ht/'))?'Devre tahmininde ilk yarı gol payı %45 varsayıldı. ':'')+'Kazanç garantisi yoktur.</small><div class="row slipFoot"><span>'+warning+'</span><button type="button">Yeni kupon</button></div>';
+   box.firstElementChild.insertAdjacentHTML('afterend',astra?'<div class="v8ai"><b>Nyxos · GPT-6.3 Astra seçimi</b><p>'+esc(astra.pick.reason)+'</p><small>Günlük adaylar arasından seçildi. Açıklama '+new Date(astra.pick.at).toLocaleTimeString('tr-TR',{timeZone:'Europe/Istanbul'})+' TSİ anına aittir.</small></div>':'<p>PitchSim modeli · Bu kombinasyon Astra tarafından seçilmedi.</p>');
    v8History(items);const note=box.querySelector('.slipFoot span');
    box.querySelector('.slipFoot button').onclick=()=>aiBuild(mode,items);
    box.querySelectorAll('.tip').forEach((row,i)=>{
@@ -1465,7 +1479,7 @@ async function aiBuild(mode,prior=[]){
       }).sort((a,b)=>b.p-a.p)[0];
       if(!alt){note.textContent='Bu kupona uygun alternatif yok.';return}
       const candidate=items.map((t,j)=>i===j?alt:t);
-      confirmSlip(box,candidate,()=>{items=candidate;show()},mode>=2)
+      confirmSlip(box,candidate,()=>{astra=null;items=candidate;show()},mode>=2)
      }
     }
    })
