@@ -106,6 +106,10 @@ dialog{overscroll-behavior:contain}#journal{min-width:0}
 .v8ai{border-left:3px solid #63efbb;padding:8px 12px;background:#123238;margin:12px 0}
 .v8reason{grid-column:1/-1;min-width:0;width:100%}.v8reason>summary{font-size:13px}
 #slip .v8reason .v8{font-size:14px;text-align:left}#slip .tip>span:nth-child(3){text-align:right}
+#dailyTabs:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 0}
+#dailyTabs b{margin-right:auto}#dailyTabs button[aria-pressed=true]{background:#63fca5;color:#09251b;font-weight:700}
+#aiModes button[aria-pressed=true]{outline:2px solid currentColor}
+@media(max-width:600px){#dailyTabs b{width:100%}#dailyTabs button{flex:1}}
 </style>
 <a class="skip" href="#views">İçeriğe geç</a><nav><header><div class="brand" translate="no"><svg viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="11" fill="#00e676"/><path d="M10 29V11H23A6 6 0 0 1 23 23H16M22 29L30 21" stroke="#0b1922" stroke-width="4" fill="none"/></svg>PitchSim <em>AI V8</em></div><b id="date"></b></header></nav>
 <main><h1 id="mainHeading">Günün maçları</h1><p hidden id="info"></p>
@@ -333,8 +337,8 @@ function v8Panel(m){
  '<details><summary>İddaa oran hareketi · '+prices.length+' kayıt</summary><small>İlk gözlenen oran resmi açılıştan farklı olabilir. MS 1 / X / 2</small>'+prices.map(x=>'<p>'+stamp(x.at)+' · '+fmt(x)+'</p>').join('')+'</details>'+
  '<small>Fikstür ve sıralama motivasyonu kanıtlamaz. Aynı mevkideki isim kesin yedek değildir. '+(v.updated?'Son kontrol '+stamp(v.updated)+' TSİ':'Güncel bağlam eksik.')+'</small></section>'
 }
-function v8History(items){
- const prior=aiRead().slice(0,-1),repeats=[];
+function v8History(items,daily=false){
+ const prior=daily?aiRead():aiRead().slice(0,-1),repeats=[];
  for(const t of items){
   const count=prior.filter(s=>s.items.some(x=>x.start===kickoff(t.m)&&x.key===[t.m.date,t.m.home.name,t.m.away.name].join(' · '))).length;
   if(count)repeats.push(t.m.home.name+' – '+t.m.away.name+' ('+count+')')
@@ -523,6 +527,7 @@ async function calculateSlip(pool,goal,min,max,market,previous=[]){
  }
 }
 async function buildSlip(e){
+ hideTabs();
  e.preventDefault();
  const goal=Number($('goal').value.trim().replace(',','.')),[min,max]=$('range').value.split('-').map(Number),kind=$('prices').value,market=kind!=='model';
  ideas();
@@ -1415,7 +1420,7 @@ function aiReport(){
  const saved=aiRead(),records=[...AI_LOG,...saved],h=aiHistory(records);
  const results=new Map(RESULT_ARCHIVE.map(r=>[r.key+'|'+Date.parse(r.start),r]));
  $('aiList').innerHTML=records.sort((a,b)=>b.at-a.at).slice(0,40).map(s=>{
-  const label=aiModes[s.mode]?.[0]||'Manuel · '+s.kind;
+  const label=(s.engine?s.engine+' · ':'')+(aiModes[s.mode]?.[0]||'Manuel · '+s.kind);
   return '<details><summary>'+esc(new Date(s.at).toLocaleString('tr-TR'))+' · '+esc(label)+(saved.includes(s)?'':' · Günlük')+'</summary>'+
    s.items.map(t=>{
     if(oldDoubleChance(t))return '<p>'+esc(t.key)+' · '+esc(t.name)+' · Eski kayıt, çifte şans oranı doğrulanamadı. Öğrenme dışı.</p>';
@@ -1426,43 +1431,64 @@ function aiReport(){
  }).join('');
  $('aiReport').textContent='Günlük analiz · '+AI_LOG.length+' otomatik kupon · Bu tarayıcıda '+saved.length+' kupon · Doğrulanan benzersiz seçimlerde '+h.hits+'/'+h.count+' doğru. '+(h.count?'Bahis türü ağırlıkları sonuçlara göre güncellendi.':'Öğrenme için doğrulanmış sonuç bekleniyor.')
 }
-function astraCoupon(mode,pool,prior){
- const options=pool.flat(),[,lo,hi]=aiModes[mode];
- for(const pick of matches.flatMap(m=>m.v8?.choices||[])){
-  if(pick.mode!==mode)continue;
-  const items=pick.ids.map(([id,code])=>options.find(t=>String(t.m.matchId)===id&&t.code===code));
-  if(items.some(t=>!t||t.mbs>items.length)||new Set(items.map(t=>t.m)).size!==items.length)continue;
-  if(prior.length===items.length&&items.every(t=>prior.some(x=>x.m===t.m&&x.code===t.code)))continue;
-  const total=items.reduce((z,t)=>z*t.price,1);
-  if(total>=lo&&total<=hi)return {items,pick}
- }
+function dayPicks(mode){
+ return matches.flatMap(m=>m.v8?.choices||[]).filter(x=>x.mode===mode).slice(0,2)
 }
-async function aiBuild(mode,prior=[]){
+function astraCoupon(mode,pool,slot){
+ const options=pool.flat(),[,lo,hi]=aiModes[mode],pick=dayPicks(mode)[slot];
+ if(!pick)return {error:'Bu kupon için bugün doğrulanmış bir Astra seçimi yok.'};
+ const items=[];
+ for(const [id,code] of pick.ids){
+  const m=matches.find(m=>String(m.matchId)===id);
+  if(!m)return {error:'Maç artık bültende yok.'};
+  const label=m.home.name+' – '+m.away.name;
+  if(kickoff(m)<=Date.now())return {error:label+' başladı. Günlük seçim kapandı.'};
+  const t=options.find(t=>t.m===m&&t.code===code);
+  if(!t)return {error:label+' için seçilen bahis kapandı veya artık filtreye uymuyor.'};
+  items.push(t)
+ }
+ if(items.some(t=>t.mbs>items.length)||new Set(items.map(t=>t.m)).size!==items.length)return {error:'Kupon güncel MBS koşullarını karşılamıyor.'};
+ const total=items.reduce((a,t)=>a*t.price,1);
+ return {items,pick,outside:total<lo||total>hi}
+}
+function dailyTabs(mode,slot){
+ const bar=$('dailyTabs');bar.hidden=false;
+ bar.innerHTML='<b>'+aiModes[mode][0]+'</b>'+[0,1].map(i=>'<button type="button" aria-pressed="'+(i===slot)+'">Kupon '+(i+1)+'</button>').join('');
+ bar.querySelectorAll('button').forEach((b,i)=>b.onclick=()=>aiBuild(mode,i));
+ $('aiModes').querySelectorAll('button').forEach((btn,i)=>btn.setAttribute('aria-pressed',i===mode))
+}
+function hideTabs(){
+ $('dailyTabs').hidden=true;
+ $('aiModes').querySelectorAll('button').forEach(b=>b.removeAttribute('aria-pressed'))
+}
+async function aiBuild(mode,slot=0){
+ dailyTabs(mode,slot);
  const box=$('slip'),id=++slipRun,button=$('betForm').querySelector('button');
  const [title,min,max]=aiModes[mode];
  button.disabled=true;box.inert=false;
  box.innerHTML='<p role="status">Kupon oluşturuluyor…</p>';
- const status=box.firstChild,delay=new Promise(resolve=>setTimeout(resolve,2100));
+ const status=box.firstChild;
  try{
   await new Promise(resolve=>setTimeout(resolve,40));
   const pool=aiPool(aiHistory([...AI_LOG,...aiRead()]));
-  let astra=astraCoupon(mode,pool,prior);
-  let items=astra?.items||await aiSearch(pool,mode,prior);
-  await delay;
+  let astra=astraCoupon(mode,pool,slot);
   if(id!==slipRun||!status.isConnected)return;
-  if(!items||items.some(t=>kickoff(t.m)<=Date.now())){box.textContent=title+' için yeterli uygun İddaa seçimi bulunamadı.';return}
+  if(astra.error){box.textContent=astra.error;return}
+  let items=astra.items;
   function show(){
    const total=items.reduce((a,t)=>a*t.price,1),prob=items.reduce((a,t)=>a*t.p,1),sys=mode===3?aiSystems(items):null;
    const record=aiRecord(mode,items);
    record.engine=astra?'Nyxos Astra':'PitchSim';
    let warning='';
-   try{localStorage.setItem(aiKey,JSON.stringify([...aiRead(),record]));aiReport()}catch{warning='Tarayıcıya kaydedilemedi.'}
+   try{if(!astra){localStorage.setItem(aiKey,JSON.stringify([...aiRead(),record]));aiReport()}}catch{warning='Tarayıcıya kaydedilemedi.'}
    box.innerHTML='<div class="row"><b>'+title+' · '+items.length+' maç</b><em>'+(sys?'Tüm maçların çarpımı ':'Toplam ')+dec(total)+'</em></div>'+
     (sys?'<p>Sistem '+sys.systems.join('-')+' gir · '+sys.combinations+' kolon</p><small>En az '+sys.systems[0]+' doğru tahmini '+aiFormat(sys.prob)+'. Çarpım sistem getirisi değildir. Kolon sayısı maliyeti artırır.</small>':'<p>Tümünün tutma tahmini '+aiFormat(prob)+'</p>')+
     items.map(t=>pickLine(t,t.price)).join('')+'<small>İddaa · Canlı değil. Olasılıklar maçların bağımsız olduğu varsayımına dayanır. '+(mode>=2?'Çok yüksek risk. ':'')+(items.some(t=>t.code.startsWith('ht/'))?'Devre tahmininde ilk yarı gol payı %45 varsayıldı. ':'')+'Kazanç garantisi yoktur.</small><div class="row slipFoot"><span>'+warning+'</span><button type="button">Yeni kupon</button></div>';
    box.firstElementChild.insertAdjacentHTML('afterend',astra?'<div class="v8ai"><b>Nyxos · GPT-6.3 Astra seçimi</b><p>'+esc(astra.pick.reason)+'</p><small>Günlük adaylar arasından seçildi. Açıklama '+new Date(astra.pick.at).toLocaleTimeString('tr-TR',{timeZone:'Europe/Istanbul'})+' TSİ anına aittir.</small></div>':'<p>PitchSim modeli · Bu kombinasyon Astra tarafından seçilmedi.</p>');
-   v8History(items);const note=box.querySelector('.slipFoot span');
-   box.querySelector('.slipFoot button').onclick=()=>aiBuild(mode,items);
+   if(astra?.outside)box.firstElementChild.insertAdjacentHTML('afterend','<p class="riskText">Oran değişti. Bu kupon artık ilk hedef aralığının dışında.</p>');
+   v8History(items,!!astra);const note=box.querySelector('.slipFoot span');
+   const other=box.querySelector('.slipFoot button');
+   other.textContent='Kupon '+(2-slot);other.onclick=()=>aiBuild(mode,1-slot);
    box.querySelectorAll('.tip').forEach((row,i)=>{
     const old=items[i];colorSelection(row,old.p);
     for(const same of [false,true]){
@@ -1488,11 +1514,11 @@ async function aiBuild(mode,prior=[]){
  }catch(e){console.error(e);if(status.isConnected)status.textContent='Kupon hesaplanamadı.'}
  finally{if(id===slipRun)button.disabled=false}
 }
-$('betForm').insertAdjacentHTML('beforebegin','<div id="aiModes">'+aiModes.map(([name,min,max],i)=>'<button type="button">'+name+'<small>'+['5–15 oran','2–4 oran','500+ oran','4–9 maç · Sistem'][i]+'</small></button>').join('')+'</div><small id="aiReport"></small><details id="v8Report" style="margin-bottom:12px"></details><details id="specialPanel" style="margin-bottom:12px"></details><details id="turnPanel" style="margin-bottom:12px"></details><details style="margin-bottom:14px"><summary>Kupon geçmişi · Son 40 kayıt</summary><div id="aiList"></div></details>');
+$('betForm').insertAdjacentHTML('beforebegin','<div id="aiModes">'+aiModes.map(([name,min,max],i)=>'<button type="button">'+name+'<small>'+['5–15 oran','2–4 oran','500+ oran','4–9 maç · Sistem'][i]+'</small></button>').join('')+'</div><div id="dailyTabs" hidden></div><small id="aiReport"></small><details id="v8Report" style="margin-bottom:12px"></details><details id="specialPanel" style="margin-bottom:12px"></details><details id="turnPanel" style="margin-bottom:12px"></details><details style="margin-bottom:14px"><summary>Kupon geçmişi · Son 40 kayıt</summary><div id="aiList"></div></details>');
 $('aiModes').querySelectorAll('button').forEach((btn,i)=>btn.onclick=()=>aiBuild(i));
 aiReport();
 $('betForm').onsubmit=buildSlip;
-$('betForm').oninput=()=>$('slip').replaceChildren();
+$('betForm').oninput=()=>{hideTabs();$('slip').replaceChildren()};
 ideas();
 v8Report();specialPanel();turnPanel();let liveCount=available().length;
 setInterval(()=>{const count=available().length;if(count!==liveCount){liveCount=count;ideas();turnPanel();specialPanel()}},30000);

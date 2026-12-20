@@ -45,6 +45,26 @@ async function candidates(html){
  })
  }finally{await browser.close()}
 }
+async function archiveChoices(path,d){
+ const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome',headless:true});
+ try{
+  const p=await browser.newPage();await p.context().setOffline(true);
+  await p.addInitScript(()=>{window.Worker=class{constructor(){throw Error('no simulation')}}});
+  await p.goto(pathToFileURL(path).href);
+  const saved=await p.evaluate(choices=>{
+   const pool=aiPool(aiHistory(AI_LOG)).flat(),records=[];
+   for(const pick of choices){
+    const items=pick.ids.map(([id,code])=>pool.find(t=>String(t.m.matchId)===id&&t.code===code));
+    if(items.some(t=>!t||kickoff(t.m)<=pick.at||t.mbs>items.length))continue;
+    const s=aiRecord(pick.mode,items);
+    s.at=pick.at;s.engine='Nyxos Astra';s.pickId=pick.id;records.push(s)
+   }
+   return records
+  },d.matches.flatMap(m=>m.v8?.choices||[]));
+  for(const s of saved)if(!d.aiLogs.some(t=>t.engine===s.engine&&t.pickId===s.pickId&&t.at===s.at))d.aiLogs.push(s)
+ }finally{await browser.close()}
+}
+
 async function run(){
  if(!process.env.NYXOS_KEY){console.log('Nyxos disabled');return}
  const d=require('./public/data.json'),path='public/index.html',html=fs.readFileSync(path,'utf8');
@@ -72,25 +92,29 @@ async function run(){
  if(pending.length)await next(1);
  if(!failed)await Promise.all([next(5),next(5)]);
  let selected=[];
- if(!failed&&live.length&&!d.matches.some(m=>m.v8?.choices?.length)&&Date.now()<deadline){
+ if(!failed&&live.length&&!d.matches.some(m=>m.v8?.selectionDay===d.day)&&Date.now()<deadline){
   try{
    const options=await candidates(path);
    if(options.length){
     const notes=live.filter(m=>m.v8.ai).map(m=>[m.home.name,m.away.name,m.v8.ai.analysis,m.v8.ai.counter]);
-    const output=await ask('Her kategori için aday kuponları futbol verileri, analizler, ters senaryo, kadro belirsizliği ve ortak risklere göre incele. Kategoriler 0 dengeli, 1 daha düşük risk, 2 sürpriz, 3 skor sistemi. Her kategori için en fazla iki farklı aday id seç, zayıfsa boş bırak. Aday satırı ev, deplasman, seçim, model olasılığı, oran, riskler. Tekrarlanan skoru cezalandırma. Seçimi değiştirme. Her adaya özgü gerekçe ve ters senaryo yaz. {"picks":[{"id":0,"reason":"..."}]} biçiminde yanıtla.',{notes,options:options.map(({id,mode,legs})=>({id,mode,legs}))},3000);
-    for(const pick of output.picks||[]){
-     const o=options.find(x=>x.id===Number(pick.id));
-     if(!o||!clean(pick.reason)||selected.some(s=>s.id===o.id)||selected.filter(s=>s.mode===o.mode).length>=2)continue;
-     selected.push({id:o.id,ids:o.ids,mode:o.mode,reason:pick.reason,at:Date.now()})
+    const output=await ask('Her mod için en güçlü iki farklı adayın id numarasını sırayla seç. 0 dengeli, 1 düşük risk, 2 sürpriz, 3 skor sistemi. Seçim zorunlu ama güvenilirlik iddiası yok. Bir kategoride tek seçenek varsa birini seç. Modellerin maç değerlendirmesi ve karşı görüş, kadro belirsizliği, alternatiflerin gerekçeleri ve olasılıklarını dikkate al. Aynı skor tekrarı sınırlı değil. legs = ev, deplasman, bahis, olasılık, oran, riskler. Her seçimde tek bir eşleşmeye ilişkin somut taktik dayanağı ve bir belirsizliği Türkçe kısaca açıkla. Maç sayısı, kupon id, yüzde, skor, oran ve sistem tarifini gerekçeye yazma. Sadece JSON döndür: {"0":[{"id":0,"reason":"..."},{"id":1,"reason":"..."}],"1":[...],"2":[...],"3":[...]}.', {notes,options:options.map(({id,mode,legs})=>({id,mode,legs}))},4200);
+    for(let mode=0;mode<4;mode++)for(const pick of output[mode]||[]){
+     const o=options.find(x=>x.mode===mode&&x.id===Number(pick.id));
+     if(!o||!clean(pick.reason)||selected.some(s=>s.id===o.id)||selected.filter(s=>s.mode===mode).length>=2)continue;
+     selected.push({id:o.id,ids:o.ids,mode,reason:pick.reason,at:Date.now()})
     }
-    if(selected.length)live[0].v8.choices=selected
+    if(selected.length){
+     for(const m of d.matches)if(m.v8)delete m.v8.choices;
+     live[0].v8.choices=selected;live[0].v8.selectionDay=d.day;
+     await archiveChoices(path,d)
+    }
    }
   }catch(e){error(e)}
  }
  console.log('NYXOS_DONE',done,'reviews',selected.map(x=>x.mode).join(','),'modes',JSON.stringify(bill));
  if(!done&&!selected.length)return;
  const json=x=>JSON.stringify(x).replaceAll('<','\\u003c');
- const updated=html.replace(/const MATCHES_DATA = .*?;(?=\r?\n)/,()=> 'const MATCHES_DATA = '+json(d.matches)+';');
+ const updated=html.replace(/const AI_LOG = .*?;(?=\r?\n)/,()=> 'const AI_LOG = '+json(d.aiLogs)+';').replace(/const MATCHES_DATA = .*?;(?=\r?\n)/,()=> 'const MATCHES_DATA = '+json(d.matches)+';');
  if(updated===html)throw Error('Template mismatch');
  fs.writeFileSync(path,updated);fs.writeFileSync('public/data.json',json(d))
 }
