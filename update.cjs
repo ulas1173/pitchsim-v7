@@ -80,6 +80,14 @@ async function results(){
   at:m.oddsDate,rows:m.bulletin.filter(r=>['Maç Sonucu','1. Yarı Sonucu','1. Yarı / Maç Sonucu','Çifte Şans','Karşılıklı Gol'].includes(r[1]))
  }:undefined,matchUrl:m.sources[0],source:m.sources[0],leagueUrl:m.historySource,ids:[m.home.id,m.away.id],matchId:m.matchId})
  }
+ // A delayed kickoff alone does not establish an official refund.
+ for(const decision of require('./refunds.json')){
+  const r=archiveMap.get(decision.key)
+  if(!r||r.status!=='pending'||r.start!==decision.start||String(r.matchId)!==String(decision.matchId))continue
+  if(decision.allMarketsVoid!==true||!/^https:\/\/(?:www\.)?iddaa\.com\//.test(decision.source))continue
+  const when=Date.parse(decision.verifiedAt)
+  if(when>=Date.parse(r.start)&&when<=Date.now())Object.assign(r,{status:'void',voidVerified:true,refundSource:decision.source,refundAt:decision.verifiedAt})
+ }
  const tables=new Map();
  await pool([...archiveMap.values()].filter(x=>x.status==='pending'&&Date.parse(x.start)+5400000<Date.now()),async r=>{
  if(r.leagueUrl&&r.matchId){

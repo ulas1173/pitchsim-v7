@@ -9,7 +9,7 @@ function past(p,id){
  const stat=(k,i)=>{const v=rows.find(x=>x.key===k)?.rawStats?.[i]?.value;return Number.isFinite(v)?v:null};
  return ['homeTeam','awayTeam'].map((side,i)=>{
   const t=c.lineup?.[side],players=t?.starters||[];
-  return {id:+h.teams[i].id,time:Date.parse(s.utcTime),shape:t?.formation,
+  return {id:+h.teams[i].id,time:Date.parse(s.utcTime),shape:t?.formation,coach:t?.coach?.name,
    possession:stat('BallPossesion',i),shots:stat('ShotsOnTarget',i),allowed:stat('ShotsOnTarget',1-i),box:stat('touches_opp_box',i),set:stat('expected_goals_set_play',i),interceptions:stat('interceptions',i),
    players:players.map(a=>({id:+a.id,name:a.name,pos:a.usualPlayingPositionId,r:a.performance?.rating}))}
  })
@@ -27,7 +27,7 @@ function stats(team,history,lineup){
   const player=rated.find(x=>x.id==a.id),alternatives=starters.filter(t=>player&&t.usualPlayingPositionId===player.pos&&t.id!=a.id&&!team.absent.some(b=>b.id==t.id)).map(t=>rated.find(x=>x.id==t.id)).filter(Boolean).sort((a,b)=>a.starts-b.starts);
   return {name:a.player,starts:player?.starts,rating:player?.rating,alternative:alternatives[0]?.name,alternativeRating:alternatives[0]?.rating}
  });
- return {games:rows.length,shape:lineup?.formation||rows[0]?.shape,coach:lineup?.coach?.name,poss:avg('possession'),shots:avg('shots'),allowed:avg('allowed'),box:avg('box'),set:avg('set'),interceptions:avg('interceptions'),missing,
+ return {games:rows.length,shape:lineup?.formation||rows[0]?.shape,coach:lineup?.coach?.name,coachChange:!!(lineup?.coach?.name&&rows[0]?.coach&&lineup.coach.name!==rows[0].coach),poss:avg('possession'),shots:avg('shots'),allowed:avg('allowed'),box:avg('box'),set:avg('set'),interceptions:avg('interceptions'),missing,
   leaders:rated.filter(t=>t.starts>=2&&t.rating).sort((a,b)=>b.rating-a.rating).slice(0,3),rotation:starters.length===11&&rows[0]?.players.length===11?starters.filter(t=>!rows[0].players.some(a=>a.id==t.id)).length:null}
 }
 function trace(m){
@@ -73,7 +73,7 @@ async function enrich(data,seasons,page,pool,log){
  });
  await pool([...lookup.keys()],async link=>lookup.set(link,past(await page(host+link),Number(link.split('#')[1]))));
  for(const {m,t,side,line,links} of jobs){
-  const rows=(links||[]).map(x=>lookup.get(x)?.find(y=>y.id===t.id&&y.time<Math.min(at,start(m)))).filter(Boolean);
+  const rows=(links||[]).map(x=>lookup.get(x)?.find(y=>y.id===t.id&&y.time+5400000<Math.min(at,start(m)))).filter(Boolean);
   if(rows.length)Object.assign(side,stats(t,rows,line),{fetched:at,basis:t.xiBasis})
  }
  log('V8 context '+live.filter(m=>m.v8.home?.games&&m.v8.away?.games).length+'/'+live.length+' previews '+live.filter(m=>m.v8.preview?.length).length)

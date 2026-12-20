@@ -38,7 +38,13 @@ function parse(x,game){
    for(const n of [2,3])values['multi'+n]=+players.some(r=>stat(r,'totalGoals')>=n)
   }
  }
- if(Object.keys(values).length)return {...game,values}
+ const events={}
+ if(plays.some(p=>/^(red-card|second-yellow-card|yellow-red-card)$/.test(p.type.type)))events.red=true
+ if(goals.length===total){
+  if(goals.some(p=>p.type.type==='penalty---scored'))events.penalty=true
+  if(goals.some(p=>/direct free kick|following a corner|following a set piece/i.test(p.text||'')))events.set=true
+ }
+ if(Object.keys(values).length)return {...game,values,events}
 }
 async function refresh(seasons,day,previous){
  const records=new Map(previous.map(r=>[r.id,r])),dates=[],pending=[];
