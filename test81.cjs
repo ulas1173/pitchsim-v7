@@ -1,5 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs')
 const html=fs.readFileSync('base.html','utf8')
+assert(html.includes('<title>PitchSim AI V9</title>'))
+assert(html.includes('PitchSim <em>V9</em>'))
 const script=html.slice(html.lastIndexOf('<script>')+8,html.lastIndexOf('</script>'))
 function fn(name){
  const a=script.indexOf('function '+name+'(')
