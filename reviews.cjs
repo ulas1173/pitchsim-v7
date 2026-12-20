@@ -48,7 +48,7 @@ async function candidates(html){
   const pool=aiPool(aiHistory(AI_LOG)),options=[];
   for(let mode=0;mode<4;mode++){
    const seen=new Set();let prev=[];
-   for(let k=0;k<10&&seen.size<5;k++){
+   for(let k=0;k<20&&seen.size<5;k++){
     const items=aiChoose(pool,mode,prev);if(!items)break;
     prev=items;
     const ids=items.map(x=>[String(x.m.matchId),x.code]),sig=ids.map(x=>x.join(':')).sort().join('|');
@@ -84,7 +84,7 @@ async function run(){
  if(!process.env.NYXOS_KEY){console.log('Nyxos disabled');return}
  const d=require('./public/data.json'),path='public/index.html',html=fs.readFileSync(path,'utf8');
  const live=d.matches.filter(m=>m.v8?.home?.games&&m.v8?.away?.games&&Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now()+90000);
- const pending=live.filter(m=>!m.v8.ai).slice(0,48);
+ const pending=process.env.RETRY_MISSING==='true'?[]:live.filter(m=>!m.v8.ai).slice(0,48);
  const deadline=Date.now()+285000;
  let done=0,failed=false;
  function error(e){failed=true;console.log('NYXOS_STOP',/^HTTP \d{3}$|^Invalid JSON$|^No valid notes$/.test(e.message)?e.message:e.name)}
@@ -108,18 +108,19 @@ async function run(){
  if(!failed)await Promise.all([next(5),next(5)]);
  const selected=d.matches.flatMap(m=>m.v8?.choices||[]);
  const beforeCount=selected.length;
- const attempted=d.matches.some(m=>m.v8?.secondPass===d.day);
+ const attempted=process.env.RETRY_MISSING!=='true'&&d.matches.some(m=>m.v8?.secondPass===d.day);
  const key=ids=>ids.map(pair=>pair.join('/')).sort().join('|');
  if(!failed&&live.length&&selected.length<8&&!attempted&&Date.now()<deadline){
   try{
    const options=(await candidates(path)).filter(o=>selected.filter(x=>x.mode===o.mode).length<2&&!selected.some(x=>key(x.ids)===key(o.ids))).map((o,i)=>({...o,id:i+100*beforeCount}));
+   for(const o of options)while(selected.some(s=>s.id===o.id)||options.some(p=>p!==o&&p.id===o.id))o.id+=10000;
    if(beforeCount)live[0].v8.secondPass=d.day;
    if(options.length){
     const notes=live.filter(m=>m.v8.ai).map(m=>[m.home.name,m.away.name,m.v8.ai.analysis,m.v8.ai.counter]);
-    const output=beforeCount?{}:await ask('Her mod için en güçlü iki farklı adayın id numarasını sırayla seç. 0 dengeli, 1 düşük risk, 2 sürpriz, 3 skor sistemi. Seçim zorunlu ama güvenilirlik iddiası yok. Bir kategoride tek seçenek varsa birini seç. Modellerin maç değerlendirmesi ve karşı görüş, kadro belirsizliği, alternatiflerin gerekçeleri ve olasılıklarını dikkate al. Aynı skor tekrarı sınırlı değil. legs = ev, deplasman, bahis, olasılık, oran, riskler. Her seçimde tek bir eşleşmeye ilişkin somut taktik dayanağı ve bir belirsizliği Türkçe kısaca açıkla. Maç sayısı, kupon id, yüzde, skor, oran ve sistem tarifini gerekçeye yazma. Sadece JSON döndür: {"0":[{"id":0,"reason":"..."},{"id":1,"reason":"..."}],"1":[...],"2":[...],"3":[...]}.', {notes,options:options.map(({id,mode,legs})=>({id,mode,legs}))},4200);
+    const output=beforeCount?{}:await ask('Her mod için en güçlü iki farklı adayın id numarasını sırayla seç. 0 dengeli, 1 düşük risk, 2 sürpriz, 3 skor sistemi. Seçim zorunlu ama güvenilirlik iddiası yok. Bir kategoride tek seçenek varsa birini seç. Modellerin maç değerlendirmesi ve karşı görüş, kadro belirsizliği, alternatiflerin gerekçeleri ve olasılıklarını dikkate al. Aynı skor tekrarı sınırlı değil. legs = ev, deplasman, bahis, olasılık, oran, riskler. Her kupon için sade Türkçe yaz. Önce seçilen bahsi ve bunu destekleyen somut takım verisini ilişkilendir. Sonra hangi oyun gelişirse seçim kaybeder açıkla. Terim, klişe, uydurma bilgi kullanma. Maç sayısı, kupon id, yüzde, skor, oran ve sistem tarifini gerekçeye yazma. Sadece JSON döndür: {"0":[{"id":0,"reason":"..."},{"id":1,"reason":"..."}],"1":[...],"2":[...],"3":[...]}.', {notes,options:options.map(({id,mode,legs})=>({id,mode,legs}))},4200);
     for(let mode=0;mode<4;mode++)for(const pick of output[mode]||[]){
      const o=options.find(x=>x.mode===mode&&x.id===Number(pick.id));
-     if(!o||!clean(pick.reason)||selected.some(s=>s.id===o.id)||selected.filter(s=>s.mode===mode).length>=2)continue;
+     if(!o||typeof pick.id==='boolean'||pick.id==null||!clean(pick.reason)||selected.some(s=>key(s.ids)===key(o.ids))||selected.filter(s=>s.mode===mode).length>=2)continue;
      selected.push({id:o.id,ids:o.ids,mode,reason:pick.reason,at:Date.now()})
     }
     if(selected.length<8&&Date.now()<deadline){
@@ -127,10 +128,11 @@ async function run(){
      const rest=options.filter(o=>!selected.some(s=>key(s.ids)===key(o.ids))&&selected.filter(s=>s.mode===o.mode).length<2);
      if(rest.length){
       const groups=[0,1,2,3].map(mode=>({mode,needed:2-selected.filter(s=>s.mode===mode).length,options:rest.filter(o=>o.mode===mode).map(({id,legs})=>({id,legs}))})).filter(x=>x.needed&&x.options.length);
-      const extra=await ask('Her gruptan needed kadar farklı kupon id seç. Sadece mevcut id kullan. 0 dengeli, 1 az riskli, 2 sürpriz, 3 skor. Tüm gruplar için tek JSON: {"picks":[{"id":123,"reason":"Türkçe futbol gerekçesi ve ters senaryo"}]}. Seçim satırları ev, deplasman, bahis, olasılık, oran, risk. Aynı skoru cezalandırma. Gerekçede sayı, id ya da oran yazma.',{groups,notes:notes.filter(n=>rest.some(o=>o.legs.some(l=>l[0]===n[0])))},2400);
-      for(const pick of extra.picks||[]){
+      console.log('Missing groups',groups.map(g=>[g.mode,g.needed,g.options.length]));
+      const extra=await ask('Her gruptan needed kadar farklı kupon id seç. Sadece mevcut id kullan. 0 dengeli, 1 az riskli, 2 sürpriz, 3 skor. Tüm gruplar için tek JSON: {"picks":[{"id":123,"reason":"Sade Türkçe ile takımın hangi özelliği bahsi destekliyor ve ne olursa kaybeder"}]}. Seçim satırları ev, deplasman, bahis, olasılık, oran, risk. Aynı skoru cezalandırma. Gerekçede sayı, id ya da oran yazma.',{groups,notes:notes.filter(n=>rest.some(o=>o.legs.some(l=>l[0]===n[0])))},2400);
+      for(const pick of (Array.isArray(extra.picks)?extra.picks:groups.flatMap(g=>Array.isArray(extra[g.mode])?extra[g.mode]:[]))){
        const o=rest.find(x=>x.id===Number(pick.id));
-       if(!o||!clean(pick.reason)||selected.some(s=>s.id===o.id)||selected.filter(s=>s.mode===o.mode).length>=2)continue;
+       if(!o||typeof pick.id==='boolean'||pick.id==null||!clean(pick.reason)||selected.some(s=>key(s.ids)===key(o.ids))||selected.filter(s=>s.mode===o.mode).length>=2)continue;
        selected.push({id:o.id,ids:o.ids,mode:o.mode,reason:pick.reason,at:Date.now()})
       }
      }

@@ -110,8 +110,15 @@ dialog{overscroll-behavior:contain}#journal{min-width:0}
 #dailyTabs b{margin-right:auto}#dailyTabs button[aria-pressed=true]{background:#63fca5;color:#09251b;font-weight:700}
 #aiModes button[aria-pressed=true]{outline:2px solid currentColor}
 @media(max-width:600px){#dailyTabs b{width:100%}#dailyTabs button{flex:1}}
+header{flex-wrap:wrap;gap:12px}header #date{margin-left:auto;font-size:14px}header #views{margin:0;border:0;gap:2px}header #views button{font-size:14px;padding:9px 12px;border:0;border-radius:8px}header #views button[aria-pressed=true]{background:#183b36;color:#87f3cc}
+#builder{background:#111e2c;border:1px solid #25384b;padding:18px;border-radius:16px}#builder h2{font-size:19px;margin:0 0 12px}
+#builder #aiModes button{background:#192c40;color:#f2f7fc;border:1px solid #30475e;border-radius:10px;font-size:16px;padding:13px 3px}
+#builder #aiModes button:hover,#builder #aiModes button[aria-pressed=true]{background:#174039;color:#9afbdd;outline:0;border-color:#53c5a4}
+#aiModes small{color:#adc1d6;font-size:13px}#betForm{margin-top:16px}#builder details{margin:10px 0}#slip:empty{display:none}#slip a{color:#80eacb}
+#metrics,#checks{margin-block:18px}#metrics p{line-height:1.6}#aiReport{line-height:1.6}
+@media(max-width:700px){header #views{width:100%;justify-content:space-between}header #views button{flex:1;padding:8px 3px;font-size:13px}header #date{font-size:12px}#builder{padding:12px}header{gap:6px}}
 </style>
-<a class="skip" href="#views">İçeriğe geç</a><nav><header><div class="brand" translate="no"><svg viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="11" fill="#00e676"/><path d="M10 29V11H23A6 6 0 0 1 23 23H16M22 29L30 21" stroke="#0b1922" stroke-width="4" fill="none"/></svg>PitchSim <em>AI V8</em></div><b id="date"></b></header></nav>
+<a class="skip" href="#views">İçeriğe geç</a><nav><header><div class="brand" translate="no"><svg viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="11" fill="#00e676"/><path d="M10 29V11H23A6 6 0 0 1 23 23H16M22 29L30 21" stroke="#0b1922" stroke-width="4" fill="none"/></svg>PitchSim <em>V8.1</em></div><b id="date"></b></header></nav>
 <main><h1 id="mainHeading">Günün maçları</h1><p hidden id="info"></p>
 <div id="views"><button aria-pressed="true">Maçlar</button><button aria-pressed="false">Performans</button><button aria-pressed="false">Veriler</button></div><div class="row"><h2 aria-live="polite" id="title"></h2><small>Türkiye saati · TSİ</small></div><div id="grid"></div></main>
 <dialog id="modal"><div id="head" class="row"><b id="fixture"></b><button aria-label="Kapat" onclick="$('modal').close()">✕</button></div><div id="body"></div></dialog>
@@ -130,7 +137,12 @@ function learn(rows){
  const ratings=new Map(),venues=new Map(),rating=k=>ratings.get(k)??1500;
  let hg=0,ag=0,count=0;
  const weeks=new Map(),samples=[];
- for(const row of rows){if(!weeks.has(row[4]))weeks.set(row[4],[]);weeks.get(row[4]).push(row)}
+ // History is already chronological. Legacy rows lack the kickoff timestamp.
+ for(const [i,row] of rows.entries()){
+  const time=row[5]??i
+  if(!weeks.has(time))weeks.set(time,[])
+  weeks.get(time).push(row)
+ }
  for(const week of [...weeks.keys()].sort((a,b)=>a-b)){
  const deltas=new Map(),home=(hg+15)/(count+10),away=(ag+12)/(count+10);
  for(const [h,a,x,y] of weeks.get(week)){
@@ -236,7 +248,7 @@ function learned(m){
       !Array.isArray(p)||p.length!==3||!p.every(x=>Number.isFinite(x)&&x>=0&&x<=1)||
       !(Date.parse(item.at)<item.start&&item.start+5400000<=cutoff)||item.scoredAt>=start||item.scoredAt>Date.now())continue;
    const names=item.key.split(' · ').slice(1);
-   const side=names.findIndex((name,i)=>item.ids?.[i]&&team.id?item.ids[i]===team.id:norm(name)===norm(team.name));
+   const side=names.findIndex((name,i)=>item.ids?.[i]&&team.id?String(item.ids[i])===String(team.id):norm(name)===norm(team.name));
    if(side<0||side>1)continue;
    const margin=item.score[side]-item.score[1-side];
    const actual=margin===0?.5:margin>0?1:0;
@@ -299,10 +311,11 @@ function v8Forecast(m,base){
  return {base,trial,inputs,rho:group(m).rho,flags:v8Flags(m)}
 }
 function v8Snapshots(){
+ const combos=new Map(aiPool(aiHistory(AI_LOG)).map(row=>[row[0].m,row.filter(t=>/^(goals|combo|both)\//.test(t.code)).map(t=>[t.code,t.raw])]))
  return matches.map(m=>{
   const at=Date.now();
   if(!contextVector(m)||at>=kickoff(m)||m.v8.sample)return null;
-  return {at,...v8Forecast(m,baseGoals(m))}
+  return {at,combos:combos.get(m),...v8Forecast(m,baseGoals(m))}
  })
 }
 function v8Text(m){
@@ -332,7 +345,7 @@ function v8Panel(m){
  };
  const prices=v.prices||[],fmt=x=>x.odds.map(dec).join(' / ');
  return '<section class="v8"><b>Maç yorumu</b><p>'+esc(why)+'</p><b>Karşı görüş</b><p>'+esc(counter)+'</p>'+
- (v.ai?'<div class="v8ai"><b>Nyxos · GPT-6.3 Astra · '+stamp(v.ai.at)+'</b><p>'+esc(v.ai.analysis)+'</p><p>'+esc(v.ai.counter)+'</p><small>Otomatik yorum hata içerebilir. Tahmin yüzdelerini değiştirmez.</small></div>':'')+
+ (v.ai?'<details class="v8ai"><summary>Yapay zekâ analizi · '+stamp(v.ai.at)+'</summary><p>'+esc(v.ai.analysis)+'</p><p>'+esc(v.ai.counter)+'</p><small>Otomatik yorum hata içerebilir. Tahmin yüzdelerini değiştirmez.</small></details>':'')+
  team(m.home,v.home)+team(m.away,v.away)+(v.preview||[]).map(link).join('')+
  '<details><summary>İddaa oran hareketi · '+prices.length+' kayıt</summary><small>İlk gözlenen oran resmi açılıştan farklı olabilir. MS 1 / X / 2</small>'+prices.map(x=>'<p>'+stamp(x.at)+' · '+fmt(x)+'</p>').join('')+'</details>'+
  '<small>Fikstür ve sıralama motivasyonu kanıtlamaz. Aynı mevkideki isim kesin yedek değildir. '+(v.updated?'Son kontrol '+stamp(v.updated)+' TSİ':'Güncel bağlam eksik.')+'</small></section>'
@@ -418,7 +431,7 @@ function dailySummary(list){
 
 const forecasts=new Map();
 function choices(m,d){
- const [h,x,a]=d.out,kg=kgEstimate(m,d.kg).p;
+ const [h,x,a]=d.out,kg=d.kg;
  const opts=[];
 
  for(const [key,names,ps] of [['ms',['MS 1','MS X','MS 2'],d.out],['ou25',['2,5 Alt','2,5 Üst'],[1-d.over,d.over]],['btts',['KG Var','KG Yok'],[kg,1-kg]],['dc',['MS Çifte Şans · 1 veya X','MS Çifte Şans · 1 veya 2','MS Çifte Şans · X veya 2'],[h+x,h+a,x+a]]]){
@@ -453,7 +466,7 @@ function ideas(){
  $('slip').replaceChildren()
 }
 function slipOptions(live,n,goal,market){
- const mean=Math.log(goal)/n,limit=Math.max(.14,mean*.48);
+ const mean=Math.log(goal)/n,limit=Math.max(goal>100?.65:.14,mean*.48);
  return live.map(f=>f.opts.flatMap(t=>{
   if(!Number.isFinite(t.p)||t.p<=0||t.p>1)return [];
   if(market?(!t.real||t.mbs>n):!(t.p>=.10))return [];
@@ -462,7 +475,7 @@ function slipOptions(live,n,goal,market){
  }))
 }
 function coupon(live,goal,min,max,market,previous=[],strict=goal<500){
- const {single,joint}=manualLimits();
+ const {single,joint}=manualLimits(goal);
  let best;
  for(let n=min;n<=Math.min(max,live.length);n++){
   const mean=Math.log(goal)/n,sets=Array.from({length:n+1},()=>new Map());
@@ -472,9 +485,9 @@ function coupon(live,goal,min,max,market,previous=[],strict=goal<500){
    if(!options.length)continue;
    for(const t of options)t.fresh=!previous.some(x=>x.m===t.m&&x.name===t.name);
    for(let k=n;k>0;k--)for(const prev of sets[k-1].values())for(const t of options){
-    const prob=prev.prob*t.p;
+    const prob=prev.prob*t.p*Math.exp(-.23*(t.used||0)-prev.items.reduce((v,x)=>v+(x.league===t.league?.08:0)+(x.code&&x.code.split('/')[0]===t.code?.split('/')[0]?.05:0),0));
     if((strict&&prob<joint)||(best&&prob<best.prob))continue;
-    const sum=prev.sum+t.log,cost=prev.cost+t.cost,changed=prev.changed||t.fresh;
+    const sum=prev.sum+t.log,cost=prev.cost+t.cost+prev.items.filter(x=>x.league===t.league).length,changed=prev.changed||t.fresh;
     if(sum>Math.log(goal*1.15)+1e-12)continue;
     if(k===n){
      const gap=Math.abs(Math.exp(sum)-goal);
@@ -498,12 +511,16 @@ async function calculateSlip(pool,goal,min,max,market,previous=[]){
  const status=document.createElement('p');
  status.setAttribute('role','status');status.textContent='Kupon oluşturuluyor…';
  box.prepend(status);box.inert=true;button.disabled=true;
- const delay=new Promise(resolve=>setTimeout(resolve,2100));
+ const delay=new Promise(resolve=>setTimeout(resolve,80));
  let worker,url;
  try{
   const live=pool(),matches=live.map(f=>f.m);
-  const data=live.map((f,m)=>({opts:f.opts.map(({name,real,p,mbs,raw,code})=>({name,real,p,mbs,raw,code,m}))}));
+  const data=live.map((f,m)=>({league:f.m.leagueId,opts:f.opts.map(({name,real,p,mbs,raw,code})=>({name,real,p,mbs,raw,code,m,league:f.m.leagueId}))}));
   const prior=previous.map(t=>({m:matches.indexOf(t.m),name:t.name}));
+  if(goal>100&&prior.length){
+   const recent=aiRead().filter(s=>s.kind===$('prices').value&&Math.abs(s.items.reduce((v,x)=>v*x.price,1)/goal-1)<=.151).slice(-8)
+   for(const f of data)for(const t of f.opts)t.used=recent.filter(s=>s.items.some(x=>x.name===t.name&&x.key===[matches[t.m].date,matches[t.m].home.name,matches[t.m].away.name].join(' · '))).length
+  }
   const code=[manualLimits.toString(),slipOptions.toString(),coupon.toString(),'onmessage=e=>postMessage(coupon(...e.data))'].join('\n');
   url=URL.createObjectURL(new Blob([code],{type:'text/javascript'}));
   worker=new Worker(url);
@@ -551,7 +568,7 @@ async function buildSlip(e){
   box.innerHTML='<div class="row"><b>'+best.items.length+' maç · '+(market?'İddaa':'Tahmini model')+'</b><em>Toplam '+dec(total)+'</em></div>'+best.items.map(t=>pickLine(t,t.price)).join('')+'<p>Hedef '+dec(goal)+' · ±%15 · '+dec(goal*.85)+' – '+dec(goal*1.15)+'</p><small>'+(market?'Oranlar değişebilir. Oynamadan önce İddaa bülteninden doğrula.':'Model oranı 1 / olasılıktır. Satış oranı değildir.')+' Seçimler modelin ortak olasılığına göre sıralanır. Maçlar bağımsız varsayılır. Başabaş olasılığı 1 / orandır, model tahmini değildir.</small><div class="row slipFoot"><span></span><button type="button">Yeni kupon</button></div>';
   if(goal>=500)box.firstElementChild.insertAdjacentHTML('afterend','<p>Güven filtresi kapalı · Tümünün tutma tahmini '+(risk.prob==null?'hesaplanamadı':aiFormat(risk.prob))+'</p>');
   else box.firstElementChild.insertAdjacentHTML('afterend','<p class="'+(risk.ok?'':'riskText')+'">'+(risk.ok?'Model eşiği karşılandı':'Düşük veya belirsiz güven')+' · '+risk.text+'</p><small>Maçlar bağımsız varsayılmıştır. Eşikler tahminidir, kazanç garantisi vermez.</small>');
-  v8History(best.items);const note=box.querySelector('.slipFoot span');
+  if(market)proof(box,best.items);v8History(best.items);const note=box.querySelector('.slipFoot span');
   box.querySelector('.slipFoot button').onclick=async()=>{
    const next=await calculateSlip(pool,goal,min,max,market,best.items); if(next===undefined)return;
    if(!next){note.textContent='Farklı dengeli kupon bulunamadı.';return}
@@ -574,7 +591,7 @@ async function buildSlip(e){
      if(items.some(x=>!live.some(f=>f.m===x.m))){ideas();box.textContent='Maç başladı. Yeniden kupon oluştur.';return}
      const seen=history.get(i)||[],rest=best.sum-old.log;
      seen.push(old);history.set(i,seen);
-     const restP=items.reduce((a,x,j)=>i===j?a:a*(x.p??0),1),{single,joint}=manualLimits();
+     const restP=items.reduce((a,x,j)=>i===j?a:a*(x.p??0),1),{single,joint}=manualLimits(goal);
      const rank=t=>(goal<500&&(t.p<single||restP*t.p<joint)?2:0)-t.p+4*seen.filter(x=>x.m===t.m&&(!same||x.name===t.name)).length;
      const next=slipOptions(live,items.length,goal,market).flat().filter(t=>
       (same?t.m===old.m&&t.name!==old.name:!items.some(x=>x.m===t.m))&&Math.abs(Math.exp(rest+t.log)/goal-1)<=.150000000001
@@ -605,7 +622,7 @@ function bindBulletin(m){
  $('full').ontoggle=()=>{if($('full')?.open)show()};
  $('category').onchange=show;$('lookup').oninput=show
 }
-function manualLimits(){return {single:.5,joint:.05}}
+function manualLimits(goal=0){if(goal>100)return {single:.18,joint:.35/goal};return {single:.5,joint:.05}}
 function riskBand(p){
  if(!Number.isFinite(p))return ['unknown','Güven hesaplanamadı'];
  if(p<.35)return ['red','Çok riskli'];
@@ -620,7 +637,7 @@ function colorSelection(row,p){
  flag.className='riskLabel';flag.textContent=label;row.children[1].append(flag)
 }
 function manualRisk(items){
- const {single,joint}=manualLimits();
+ const {single,joint}=manualLimits(items.reduce((a,t)=>a*t.price,1));
  const unknown=items.filter(t=>!Number.isFinite(t.p)).length;
  const weak=items.filter(t=>Number.isFinite(t.p)&&t.p<single).length;
  const prob=unknown?null:items.reduce((a,t)=>a*t.p,1);
@@ -652,14 +669,14 @@ function manualPool(kind){
  if(kind==='model')return live;
  const known=new Map(aiPool(aiHistory([...AI_LOG,...aiRead()])).map(row=>[row[0].m,new Map(row.map(t=>[t.name,t]))]));
  if(kind==='market')return live.map(f=>({...f,opts:f.opts.map(t=>({...t,...known.get(f.m)?.get(t.name)}))}));
- return extraChoices(live,kind,known)
+ return extraChoices(live.filter(f=>f.m.oddsProvider==="iddaa"),kind,known)
 }
 function extraChoices(live,kind,known){
  const aliases={'Maç Sonucu':{'1':'MS 1','0':'MS X','2':'MS 2'},'Çifte Şans':{'1 ve 0':'MS Çifte Şans · 1 veya X','1 ve 2':'MS Çifte Şans · 1 veya 2','0 ve 2':'MS Çifte Şans · X veya 2'},'Karşılıklı Gol':{Var:'KG Var',Yok:'KG Yok'},'Alt/Üst 2.5':{Alt:'2,5 Alt',Üst:'2,5 Üst'}};
  return live.map(({m})=>{
   const opts=[];
   for(const [group,name,mbs,rows] of m.bulletin||[]){
-   if(kind!=='all'&&kind!==group)continue;
+   if(kind!=='all'&&kind!==group&&!(kind==='Kombo'&&/^(Maç Sonucu ve Alt|Altı\/Üstü 2.5 ve)/.test(name)))continue;
    for(const [label,real] of rows)if(real>1){
     const title=name+' · '+label,t=known.get(m)?.get(aliases[name]?.[label]||title);
     if(name==='1. Yarı / Maç Sonucu'&&['1/2','2/1'].includes(label)&&!t)continue;
@@ -673,7 +690,7 @@ function openMatch(m){
  const {d,opts,a,b,r}=forecasts.get(m),kg=opts.find(t=>t.name==='KG Var').p;
  $('fixture').textContent=m.home.name+' – '+m.away.name;
  const priced=opts.filter(t=>t.real),src=priced[0]?.source;
- $('body').innerHTML='<b>En olası 3 skor</b>'+trio(d)+'<small id="check">90 dakika · Model tahmini</small>'+v8Panel(m)+bulletinList(m)+'<section><b>AI tahminleri</b>'+ranked(opts).filter(t=>t.p>=.5).map(t=>pickLine(t,t.real)).join('')+'<small>Son sütun İddaa oranı. KG modeli geçmiş sonuçlarla seçilir.</small></section>'+render({...d,kg})+panels(m,d)+(priced.length?'<details><summary>İddaa oranları</summary>'+priced.map(t=>'<p>'+esc(t.name)+' · '+dec(t.real)+' · Model '+percent(t.p)+'</p>').join('')+'<small>'+esc((m.oddsProvider||'')+' · '+(priced[0].at?new Date(priced[0].at).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'}):''))+' '+(safeUrl(src)?'<a target="_blank" rel="noopener" href="'+esc(src)+'">Kaynak ↗</a>':'')+'</small></details>':'');
+ $('body').innerHTML='<b>En olası 3 skor</b>'+trio(d)+'<small id="check">90 dakika · Model tahmini</small>'+v8Panel(m)+bulletinList(m)+'<section><b>AI tahminleri</b>'+ranked(opts).filter(t=>t.p>=.5).map(t=>pickLine(t,t.real)).join('')+'<small>Son sütun İddaa oranı. Aynı skor dağılımından hesaplanır.</small></section>'+render({...d,kg})+panels(m,d)+(priced.length?'<details><summary>İddaa oranları</summary>'+priced.map(t=>'<p>'+esc(t.name)+' · '+dec(t.real)+' · Model '+percent(t.p)+'</p>').join('')+'<small>'+esc((m.oddsProvider||'')+' · '+(priced[0].at?new Date(priced[0].at).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'}):''))+' '+(safeUrl(src)?'<a target="_blank" rel="noopener" href="'+esc(src)+'">Kaynak ↗</a>':'')+'</small></details>':'');
  bindBulletin(m);$('modal').showModal();$('modal').scrollTop=0;
  if(kickoff(m)>Date.now())verifyScores(a,b,r)
 }
@@ -1041,7 +1058,14 @@ function performanceReport(list){
  .prPanel .prTable{overflow:auto}.prPanel table{width:100%;border-collapse:collapse;font-size:13px}
  .prPanel :is(th,td){text-align:right;padding:8px 5px;border-bottom:1px solid #293b55;white-space:nowrap}.prPanel :is(th,td):first-child{text-align:left;white-space:normal}
  .prPanel th{color:#b7c6dc}.prPanel b{color:#69f3b3}.prPanel details{border:none;background:none;padding:0;margin:0}
- </style>
+ header{flex-wrap:wrap;gap:12px}header #date{margin-left:auto;font-size:14px}header #views{margin:0;border:0;gap:2px}header #views button{font-size:14px;padding:9px 12px;border:0;border-radius:8px}header #views button[aria-pressed=true]{background:#183b36;color:#87f3cc}
+#builder{background:#111e2c;border:1px solid #25384b;padding:18px;border-radius:16px}#builder h2{font-size:19px;margin:0 0 12px}
+#builder #aiModes button{background:#192c40;color:#f2f7fc;border:1px solid #30475e;border-radius:10px;font-size:16px;padding:13px 3px}
+#builder #aiModes button:hover,#builder #aiModes button[aria-pressed=true]{background:#174039;color:#9afbdd;outline:0;border-color:#53c5a4}
+#aiModes small{color:#adc1d6;font-size:13px}#betForm{margin-top:16px}#builder details{margin:10px 0}#slip:empty{display:none}#slip a{color:#80eacb}
+#metrics,#checks{margin-block:18px}#metrics p{line-height:1.6}#aiReport{line-height:1.6}
+@media(max-width:700px){header #views{width:100%;justify-content:space-between}header #views button{flex:1;padding:8px 3px;font-size:13px}header #date{font-size:12px}#builder{padding:12px}header{gap:6px}}
+</style>
  <strong>Günlük isabet oranı</strong>
  <p>Aktif KG modeli · ${esc(r.models[r.selected].name)}</p><div class="prRow"><select aria-label="Tahmin türü"><option value="ms">Maç sonucu</option><option value="kg">KG Var/Yok</option><option value="over">2,5 Alt/Üst</option></select>
  <select aria-label="Performans dönemi"><option value="7">Son 7 gün</option><option value="30">Son 30 gün</option><option value="90">Son 90 gün</option></select></div>
@@ -1062,7 +1086,7 @@ document.addEventListener('change',e=>{
 
 function snapshot(m,at){
  const [a,b]=model(m),raw=analyze(m).final,d=exact(a,b,safeRho(a,b,group(m).rho));
- return {modelVersion:'8',key:[m.date,m.home.name,m.away.name].join(' · '),start:kickoff(m),ids:[m.home.id??null,m.away.id??null],at,league:m.historyKey,rawGoals:raw[0]+raw[1],base:exact(...raw,safeRho(...raw,group(m).rho)).out,p:d.out,over:d.over,rawKg:d.kg,kg:kgEstimate(m,d.kg).p,goals:a+b,odds:m.odds||null}
+ return {modelVersion:'8',key:[m.date,m.home.name,m.away.name].join(' · '),start:kickoff(m),ids:[m.home.id??null,m.away.id??null],at,league:m.historyKey,rawGoals:raw[0]+raw[1],base:exact(...raw,safeRho(...raw,group(m).rho)).out,p:d.out,over:d.over,rawKg:d.kg,kg:d.kg,goals:a+b,odds:m.odds||null}
 }
 function scoreReport(list){
  const rows=list.filter(e=>e.score&&e.goals>0);
@@ -1114,9 +1138,10 @@ function leaguePanel(){
  $('leagueView').hidden=!l;
  filterCards();if(!l)return;
  const rounds=[...new Set(l.games.map(x=>x[0]))];
- const active=l.games.find(x=>x[1]>=day)?.[0]||rounds.at(-1);
+ const active=l.games.slice().sort((a,b)=>a[1].localeCompare(b[1])).find(x=>x[1]>=day)?.[0]||rounds.at(-1);
  $('leagueView').innerHTML='<div class="row"><b>'+esc(l.name)+'</b><small>'+Object.keys(l.teamIds).length+' takım · '+l.games.length+' maç</small></div><details open><summary>Sezon fikstürü ve sonuçlar</summary><div class="row"><select aria-label="Hafta" id="week">'+rounds.map(n=>'<option>'+esc(n)+'</option>').join('')+'</select><select aria-label="Takım" id="club"><option value="">Tüm takımlar</option>'+Object.keys(l.teamIds).sort((a,b)=>a.localeCompare(b,'tr')).map(t=>'<option>'+esc(t)+'</option>').join('')+'</select></div><div id="games"></div></details><details><summary>Puan durumu · '+esc(day)+'</summary><div style="overflow:auto"><table class="ranks"><thead><tr><th>Takım</th><th>O</th><th>G</th><th>B</th><th>M</th><th>Av.</th><th>P</th></tr></thead><tbody>'+l.table.map((t,i)=>'<tr>'+t.map((v,j)=>'<td>'+(j?'':(i+1)+'. '+crest(l.teamIds?.[v],v))+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div></details>';
  if(!l.table.length)$('leagueView').lastElementChild.hidden=true;
+ if(['42','73','10216'].includes(String(l.id)))$('leagueView').insertAdjacentHTML('beforeend','<details><summary>UEFA lig aşaması ve eleme</summary><p>İlk 8 doğrudan son 16 turuna gider. 9–24 play-off oynar. 25 ve sonrası elenir. Eşit puanda sırasıyla averaj, gol, deplasman golü, galibiyet, deplasman galibiyeti, rakiplerin toplam puanı, averajı ve golü, disiplin ve kulüp katsayısı dikkate alınır.</p><p>Final öncesi çift maçta toplam skor eşitse uzatma ve gerekirse penaltılar oynanır. Maç tahmini yalnızca 90 dakikayı kapsar.</p></details>');
  $('week').value=String(active);
  function show(){
  const team=$('club').value;$('week').disabled=!!team;
@@ -1127,10 +1152,10 @@ function leaguePanel(){
 leagueSelect.innerHTML='<option value="">Ligler ve turnuvalar</option>'+SEASONS.map(l=>'<option value="'+esc(l.id)+'">'+esc(l.name)+'</option>').join('');
 leagueSelect.onchange=leaguePanel;
 
-$('views').insertAdjacentHTML('afterend','<div id="studio"><section id="builder"><h2>Kupon oluşturucu</h2><form id="betForm"><label>Hedef oran<input id="goal" inputmode="decimal" required value="5,00" maxlength="16"></label><label>Maç sayısı<select id="range"><option value="1-3">1–3 maç</option><option value="3-5" selected>3–5 maç</option><option value="5-10">5–10 maç</option><option value="10-20">10–20 maç</option></select></label><label>Oran kaynağı<select id="prices"><option value="market">İddaa · Temel</option><option value="Özel">İddaa · Özel</option><option value="Kombo">İddaa · Kombo</option><option value="all">İddaa · Tümü</option><option value="model">Model tahmini</option></select></label><button>Kupon oluştur</button></form><small id="coverage"></small><div id="slip" aria-live="polite"></div></section><div id="picks"><h2>AI tahminleri</h2><div id="ideas"></div></div></div>');
+$('views').insertAdjacentHTML('afterend','<div id="studio"><section id="builder"><h2>Kupon</h2><form id="betForm"><label>Hedef oran<input id="goal" inputmode="decimal" required value="5,00" maxlength="16"></label><label>Maç sayısı<select id="range"><option value="1-3">1–3 maç</option><option value="3-5" selected>3–5 maç</option><option value="5-10">5–10 maç</option><option value="10-20">10–20 maç</option></select></label><label>Oran kaynağı<select id="prices"><option value="market">İddaa · Temel</option><option value="Özel">İddaa · Özel</option><option value="Kombo">İddaa · Kombo</option><option value="all">İddaa · Tümü</option><option value="model">Model tahmini</option></select></label><button>Kupon oluştur</button></form><small id="coverage"></small><div id="slip" aria-live="polite"></div></section><div id="picks"><h2>AI tahminleri</h2><div id="ideas"></div></div></div>');
 const aiModes=[
- ['Dengeli Aİ Kuponu',5,15],['Az Riskli Aİ Kuponu',2,4],
- ['Sürpriz Aİ Kuponu',500,Infinity],['Skor Kuponu Oluştur',0,Infinity]
+ ['Dengeli',5,15],['Az riskli',2,4],
+ ['Sürpriz',500,Infinity],['Skor sistem',0,Infinity]
 ];
 const aiKey='pitchsim-ai-slips-v1';
 function aiRead(){
@@ -1145,6 +1170,7 @@ function aiResult(code,x,y,half){
  case 'ou25':return (x+y>=3)===(a==='1');
  case 'btts':return kg===(a==='0');
  case 'score':return x===+a&&y===+b;
+ case 'both':return (x+y>2.5)===(a==='Üst')&&kg===(b==='Var');
  case 'combo':return side===a&&kg===(b==='Var');
  case 'goals':return side===a&&((x+y>+b)===(c==='Üst'));
  case 'ht':return half?side===b&&(half[0]>half[1]?'1':half[0]<half[1]?'2':'0')===a:null
@@ -1268,7 +1294,22 @@ function specialPanel(){
  }).join('');
  $('specialPanel').innerHTML='<summary>Özel bahis analizi · '+count+' seçenek</summary><p>ESPN maç kayıtları · '+SPECIAL_LOG.length+' maç. Her bahis ayrı hesaplanır. En az 24 lig maçı, her takım için 2 maç ve olayın gerçekleştiği ve gerçekleşmediği en az üçer örnek gerekir. Tahminlerin başarısı henüz doğrulanmadı.</p>'+content
 }
+function comboFit(archive,now){
+ const fit=new Map()
+ for(const r of archive){
+  const start=Date.parse(r.start),snap=r.v8sample
+  if(!snap?.combos||!(snap.at<start&&start+5400000<=Date.parse(r.verifiedAt)&&Date.parse(r.verifiedAt)<=now)||r.status!=='FT90'||!safeUrl(r.source)||r.score?.length!==2||!r.score.every(x=>Number.isInteger(x)&&x>=0))continue
+  for(const [code,p] of snap.combos){
+   const win=aiResult(code,...r.score)
+   if(win==null||!(p>0&&p<=1))continue
+   const s=fit.get(code)||{w:0,e:0,n:0}
+   s.w+=+win;s.e+=p;s.n++;fit.set(code,s)
+  }
+ }
+ return fit
+}
 function aiPool(history){
+ const combos=comboFit(RESULT_ARCHIVE,Date.now());
  const trained=turnStats(RESULT_ARCHIVE)[1];
  const halves=Array.from({length:16},(_,i)=>aiHalf(i));
  return available().filter(f=>f.m.oddsProvider==='iddaa').map(({m,d,opts})=>{
@@ -1278,6 +1319,7 @@ function aiPool(history){
    if(p<1e-12)break;
    const [x,y]=s.split(' – ').map(Number),a=x>y?1:x===y?0:2;
    add('score/'+x+'/'+y,p);
+   add('both/'+(x+y>2.5?'Üst':'Alt')+'/'+(x*y?'Var':'Yok'),p);
    add('combo/'+a+'/'+(x*y?'Var':'Yok'),p);
    for(const l of [1.5,2.5,3.5,4.5])add('goals/'+a+'/'+l+'/'+(x+y>l?'Üst':'Alt'),p);
    if(a&&x&&y&&x<16&&y<16)for(const [i,u] of halves[x].entries())for(const [j,v] of halves[y].entries()){
@@ -1286,12 +1328,12 @@ function aiPool(history){
   }
   function offer(name,code,price,mbs,raw=mass.get(code)){
    if(!(price>1&&raw>0&&raw<=1&&Number.isFinite(price)))return;
-   const group=code.split('/')[0],s=history.stats.get(group);
+   const group=code.split('/')[0],s=combos.get(code)||history.stats.get(group);
    const factor=group==='special'?1:s?Math.max(.75,Math.min(1.25,(10+s.w)/(10+s.e))):1;
    if(group==='ht'&&!turn.pass)return;
    // Separate direction-specific estimates, shrunk toward the match model.
-   const p=group==='ht'?(100*raw+(code==='ht/1/2'?trained.a:trained.b))/(100+trained.n):raw*factor;
-   list.push({m,name,code,price,mbs:Number(mbs||1),raw,p:Math.min(.99,p)})
+   const p=group==='ht'?(100*raw+(code==='ht/1/2'?trained.a:trained.b))/(100+trained.n):raw;
+   list.push({m,name,code,price,mbs:Number(mbs||1),raw,p:Math.min(1,p),quality:s?.n>=10?factor:1,league:m.leagueId,tired:[m.home,m.away].some(t=>t.rest!=null&&t.rest<=3)||[m.v8?.home,m.v8?.away].some(t=>t?.rotation>=4)})
   }
   for(const t of opts)offer(t.name,t.key+'/'+t.i,t.real,t.mbs,t.p);
   for(const [,name,mbs,rows] of m.bulletin||[])for(const [label,price] of rows){
@@ -1304,6 +1346,7 @@ function aiPool(history){
    if(name==='Maç Skoru'&&/^\d+:\d+$/.test(label))code='score/'+label.replace(':','/');
    if(name==='1. Yarı / Maç Sonucu'&&['1/2','2/1'].includes(label))code='ht/'+label;
    const [side,what]=label.split(' ve ');
+   if(name==='Altı/Üstü 2.5 ve Karşılıklı Gol')code='both/'+side+'/'+what;
    if(name==='Maç Sonucu ve Karşılıklı Gol')code='combo/'+side+'/'+what;
    if(/^Maç Sonucu ve Alt\/Üst [1-4]\.5$/.test(name))code='goals/'+side+'/'+name.slice(-3)+'/'+what;
    if(code)offer(name+' · '+label,code,price,mbs)
@@ -1324,7 +1367,12 @@ function aiSystems(items){
 function aiChoose(pool,mode,prior=[]){
  const [,min,max]=aiModes[mode];
  const weights=new Map();
- for(const row of pool)for(const t of row)weights.set(t,Math.log(t.p));
+ for(const row of pool)for(const t of row){
+  const ev=Math.max(-.6,Math.min(.6,t.p*t.price-1))
+  const combo=/^(combo|both|goals)\//.test(t.code)
+  const repeat=prior.some(x=>x.m===t.m&&x.code===t.code)
+  weights.set(t,Math.min(-.001,Math.log(t.p)+(mode===1?0:mode===2?.65:.32)*ev+Math.log(t.quality||1)+(mode===2&&combo?.18:0)-(repeat?.45:0)))
+ };
  const rank=(a,b)=>weights.get(b)-weights.get(a);
  if(mode===3){
   const candidates=pool.flat().filter(t=>/^(ht|score)\//.test(t.code)&&t.mbs<=9).sort(rank);
@@ -1356,7 +1404,7 @@ function aiChoose(pool,mode,prior=[]){
    for(let i=limit;i>=0;i--){
     const bucket=sets[Math.min(limit,i+1)];
     for(const prev of [...sets[i].values()])for(const t of choices){
-     const total=prev.total*t.price,q=prev.q+weights.get(t);
+     const total=prev.total*t.price,q=prev.q+weights.get(t)-prev.items.reduce((a,x)=>a+(x.league===t.league?.10:0)+(x.code.split('/')[0]===t.code.split('/')[0]?.07:0)+(x.tired&&t.tired?.08:0),0);
      if(total>max||q<=high)continue;
      if(total>=min&&i+1>=limit){
       const fits=total>=lower&&total<=upper;
@@ -1422,9 +1470,11 @@ function aiReport(){
  $('aiList').innerHTML=records.sort((a,b)=>b.at-a.at).slice(0,40).map(s=>{
   const label=(s.engine?s.engine+' · ':'')+(aiModes[s.mode]?.[0]||'Manuel · '+s.kind);
   return '<details><summary>'+esc(new Date(s.at).toLocaleString('tr-TR'))+' · '+esc(label)+(saved.includes(s)?'':' · Günlük')+'</summary>'+
-   s.items.map(t=>{
+   voidPreview(s,results)+s.items.map(t=>{
     if(oldDoubleChance(t))return '<p>'+esc(t.key)+' · '+esc(t.name)+' · Eski kayıt, çifte şans oranı doğrulanamadı. Öğrenme dışı.</p>';
     const r=results.get(t.key+'|'+t.start);
+    if(r?.status==='void'&&r.voidVerified)return '<p>'+esc(t.key)+' · İade 1,00</p>'
+    if(r?.scheduleChange)return '<p>'+esc(t.key)+' · Tarih değişti veya iptal edildi. Resmî karar bekleniyor.</p>'
     const ok=aiHistory([{...s,items:[t]}],r?[r]:[]);
     return '<p>'+esc(t.key)+' · '+esc(t.name)+' · '+dec(t.price)+' · '+(ok.count?(ok.hits?'Doğru':'Yanlış')+' ('+r.score.join('-')+')':t.code==='other'?'Yalnızca kayıt':'Sonuç bekleniyor')+'</p>'
    }).join('')+'</details>'
@@ -1471,10 +1521,17 @@ async function aiBuild(mode,slot=0){
  try{
   await new Promise(resolve=>setTimeout(resolve,40));
   const pool=aiPool(aiHistory([...AI_LOG,...aiRead()]));
-  let astra=astraCoupon(mode,pool,slot);
+  let astra=slot<2?astraCoupon(mode,pool,slot):null;
+  let alternative
+  if(!astra||astra.error){
+   const recent=[...AI_LOG,...aiRead()].filter(s=>s.mode===mode).slice(-6)
+   const prior=pool.flat().filter(t=>recent.some(s=>s.items.some(x=>x.code===t.code&&x.key===[t.m.date,t.m.home.name,t.m.away.name].join(' · '))))
+   alternative=await aiSearch(pool,mode,prior)
+   if(alternative)astra=null
+  }
   if(id!==slipRun||!status.isConnected)return;
-  if(astra.error){box.textContent=astra.error;return}
-  let items=astra.items;
+  if(!alternative&&!astra?.items){box.textContent=astra?.error||'Uygun seçim yok.';return}
+  let items=alternative||astra.items;
   function show(){
    const total=items.reduce((a,t)=>a*t.price,1),prob=items.reduce((a,t)=>a*t.p,1),sys=mode===3?aiSystems(items):null;
    const record=aiRecord(mode,items);
@@ -1484,11 +1541,11 @@ async function aiBuild(mode,slot=0){
    box.innerHTML='<div class="row"><b>'+title+' · '+items.length+' maç</b><em>'+(sys?'Tüm maçların çarpımı ':'Toplam ')+dec(total)+'</em></div>'+
     (sys?'<p>Sistem '+sys.systems.join('-')+' gir · '+sys.combinations+' kolon</p><small>En az '+sys.systems[0]+' doğru tahmini '+aiFormat(sys.prob)+'. Çarpım sistem getirisi değildir. Kolon sayısı maliyeti artırır.</small>':'<p>Tümünün tutma tahmini '+aiFormat(prob)+'</p>')+
     items.map(t=>pickLine(t,t.price)).join('')+'<small>İddaa · Canlı değil. Olasılıklar maçların bağımsız olduğu varsayımına dayanır. '+(mode>=2?'Çok yüksek risk. ':'')+(items.some(t=>t.code.startsWith('ht/'))?'Devre tahmininde ilk yarı gol payı %45 varsayıldı. ':'')+'Kazanç garantisi yoktur.</small><div class="row slipFoot"><span>'+warning+'</span><button type="button">Yeni kupon</button></div>';
-   box.firstElementChild.insertAdjacentHTML('afterend',astra?'<div class="v8ai"><b>Nyxos · GPT-6.3 Astra seçimi</b><p>'+esc(astra.pick.reason)+'</p><small>Günlük adaylar arasından seçildi. Açıklama '+new Date(astra.pick.at).toLocaleTimeString('tr-TR',{timeZone:'Europe/Istanbul'})+' TSİ anına aittir.</small></div>':'<p>PitchSim modeli · Bu kombinasyon Astra tarafından seçilmedi.</p>');
+   box.firstElementChild.insertAdjacentHTML('afterend',astra?'<div class="v8ai"><b>Astra neden seçti?</b><p>'+esc(astra.pick.reason)+'</p><small>Günlük adaylar arasından seçildi. Açıklama '+new Date(astra.pick.at).toLocaleTimeString('tr-TR',{timeZone:'Europe/Istanbul'})+' TSİ anına aittir.</small></div>':'<p>PitchSim seçimi · Yerel model</p>');
    if(astra?.outside)box.firstElementChild.insertAdjacentHTML('afterend','<p class="riskText">Oran değişti. Bu kupon artık ilk hedef aralığının dışında.</p>');
-   v8History(items,!!astra);const note=box.querySelector('.slipFoot span');
+   proof(box,items,sys?.systems);v8History(items,!!astra);const note=box.querySelector('.slipFoot span');
    const other=box.querySelector('.slipFoot button');
-   other.textContent='Kupon '+(2-slot);other.onclick=()=>aiBuild(mode,1-slot);
+   other.textContent='Yeni model kuponu';other.onclick=()=>aiBuild(mode,2);
    box.querySelectorAll('.tip').forEach((row,i)=>{
     const old=items[i];colorSelection(row,old.p);
     for(const same of [false,true]){
@@ -1523,7 +1580,124 @@ ideas();
 v8Report();specialPanel();turnPanel();let liveCount=available().length;
 setInterval(()=>{const count=available().length;if(count!==liveCount){liveCount=count;ideas();turnPanel();specialPanel()}},30000);
 const pages=[$('studio').nextElementSibling,$('views').nextElementSibling,$('tools'),$('legend'),$('leagueView'),$('grid')],backupBox=$('logbook').nextElementSibling;
+function checkSeason(s,day){
+ const map=new Map(),notes=[],seen=new Set()
+ for(const [week,date,h,a,score] of s.games){
+  const key=date+' '+h+' – '+a
+  if(seen.has(key)){notes.push(key+' yinelenmiş');continue}
+  seen.add(key)
+  if(!date||date.endsWith('T03:00'))notes.push(key+' saat teyitsiz')
+  if(!/^\d+ - \d+$/.test(score)){
+   if(score==='İptal'||score&&score!=='Canlı'||date&&date.slice(0,10)<day)notes.push(key+' '+(score||'sonuç bekleniyor'))
+   continue
+  }
+  const [x,y]=score.split(' - ').map(Number)
+  for(const [team,d] of [[h,x-y],[a,y-x]]){
+   const r=map.get(team)||[0,0,0,0,0,0]
+   r[0]++;r[d>0?1:d===0?2:3]++;r[4]+=d;r[5]+=d>0?3:d===0?1:0;map.set(team,r)
+  }
+ }
+ if(!s.cup)for(const [team,...row] of s.table){
+  const calc=map.get(team)||[0,0,0,0,0,0]
+  row.forEach((v,i)=>{if(v!==calc[i])notes.push(team+' · '+['Maç','Galibiyet','Beraberlik','Mağlubiyet','Averaj','Puan'][i]+' '+v+' · skorlardan '+calc[i])})
+ }
+ return notes
+}
+function matrixPrice(t){
+ const [key,index]=(t.code||t.key+'/'+t.i).split('/'),prices=t.m.markets?.[key]?.odds
+ if(!prices||!prices.every(x=>Number.isFinite(x)&&x>1)||!prices[index])return null
+ return (key==='dc'?2:1)/prices[index]/prices.reduce((sum,x)=>sum+1/x,0)
+}
+function proof(box,items,systems=[]){
+ const d=document.createElement('details')
+ d.innerHTML='<summary>Seçimler neden önerildi?</summary>'+items.map(t=>{
+  const fair=matrixPrice(t),v=forecasts.get(t.m)?.d
+  const against=v?.scores.find(([s])=>aiResult(t.code||t.key+'/'+t.i,...s.split(' – ').map(Number))===false)
+  return '<p><b>'+esc(t.m.home.name+' – '+t.m.away.name)+'</b><br>'+esc(t.name)+' için modelin tahmini '+aiFormat(t.p)+'. '+(fair?'Marj çıkarıldığında piyasa '+aiFormat(fair)+'. ':'')+'Beklenen net getiri %'+((t.p*t.price-1)*100).toFixed(1)+'. '+(against?'Örneğin '+against[0]+' biterse bu seçim kaybeder.':'')+'</p>'
+ }).join('')+'<small>Beklenen getiri model tahminidir. Aynı lig ve benzer bahisler birlikte risk taşıyabilir.</small>'
+ const row=document.createElement('div');row.className='row'
+ row.innerHTML='<button type="button">Kuponu kopyala</button><a href="https://www.iddaa.com/" target="_blank" rel="noopener">İddaa’yı aç ↗</a>'
+ row.firstChild.onclick=async()=>{const str=items.map(t=>t.m.home.name+' – '+t.m.away.name+' · '+t.name+' @ '+t.price).join('\n')+(systems.length?'\nSistem '+systems.join('-'):'')
+ try{await navigator.clipboard.writeText(str);row.firstChild.textContent='Kopyalandı'}catch{prompt('Seçimleri kopyala',str)}}
+ box.append(d,row)
+}
+function settle(lines,systems){
+ // Elementary symmetric sums preserve every purchased column, including refunds.
+ let high=[1],counts=[1]
+ for(const x of lines)for(let i=high.length;i>0;i--){
+  high[i]=(high[i]||0)+high[i-1]*(x==null?0:x)
+
+  counts[i]=(counts[i]||0)+counts[i-1]
+ }
+ const sizes=systems?.length?systems:[lines.length],sum=a=>sizes.reduce((v,k)=>v+a[k],0)
+ return {cost:sum(counts),paid:sum(high)}
+}
+function voidPreview(s,results){
+ const lines=s.items.map(t=>{
+  const r=results.get(t.key+'|'+t.start)
+  if(r?.status==='void'&&r.voidVerified===true)return [1,1]
+  if(r?.status==='FT90'&&r.score?.length===2){
+   const win=aiResult(t.code,...r.score,r.half)
+   if(win!=null)return win?[t.price,t.price]:[0,0]
+  }
+  return [0,t.price]
+ })
+ const count=lines.filter(([a,b])=>a===1&&b===1).length
+ if(!count)return ''
+ const [lo,hi]=[0,1].map(i=>settle(lines.map(x=>x[i]),s.systems))
+ return '<p>'+count+' iade · '+(lines.length-count)+' aktif ayak · '+lo.cost+' kolon, toplam '+lo.cost+' birim · Brüt dönüş '+dec(lo.paid)+' – '+dec(hi.paid)+' birim. İlk kolonlar korunur.</p>'
+}
+function auditSlips(records,archive=RESULT_ARCHIVE){
+ const results=new Map(archive.map(r=>[r.key+'|'+Date.parse(r.start),r]))
+ const rows=aiModes.map(()=>({n:0,spent:0,net:0,peak:0,dd:0,b:0,l:0,count:0,clv:0,quotes:0}))
+ const seen=new Set()
+ for(const s of [...records].sort((a,b)=>a.at-b.at)){
+  const row=rows[s.mode];if(!row||!s.items.length)continue
+  const id=s.mode+'|'+s.items.map(t=>t.key+t.code).sort().join('|')+'|'+s.systems
+  if(seen.has(id))continue
+  const outcomes=[]
+  for(const t of s.items){
+   const r=results.get(t.key+'|'+t.start)
+   if(!r||!(s.at<t.start&&Date.parse(t.oddsAt)<=s.at&&t.price>1&&t.p>0&&t.p<1)||oldDoubleChance(t))break
+   if(r.status==='void'&&r.voidVerified===true){outcomes.push({price:1});continue}
+   if(r.status!=='FT90'||!safeUrl(r.source)||!(Date.parse(r.verifiedAt)>=t.start+5400000&&Date.parse(r.verifiedAt)<=Date.now())||!r.score?.every(x=>Number.isInteger(x)&&x>=0)||r.score.length!==2)break
+   const win=aiResult(t.code,...r.score,r.half)
+   if(win==null||t.code.startsWith('ht/')&&!(Date.parse(r.halfVerifiedAt)<=Date.now()))break
+   const q=r.last?.[t.code]
+   outcomes.push({price:win?t.price:0,p:t.p,y:+win,clv:q?.price>1&&q.at>=s.at&&q.at<t.start?t.price/q.price-1:null})
+  }
+  if(outcomes.length!==s.items.length)continue
+  seen.add(id)
+  const {cost,paid}=settle(outcomes.map(x=>x.price),s.systems)
+  row.n++;row.spent+=cost;row.net+=paid-cost;row.peak=Math.max(row.peak,row.net);row.dd=Math.max(row.dd,row.peak-row.net)
+  for(const {p,y,clv} of outcomes)if(p!=null){
+   row.count++;row.b+=(p-y)**2;row.l-=Math.log(y?p:1-p)
+   if(clv!=null){row.clv+=clv;row.quotes++}
+  }
+ }
+ return rows
+}
+function audits(){
+ const a=document.createElement('section');a.id='metrics'
+ a.innerHTML='<h2>Günlük kuponlar</h2>'+auditSlips(AI_LOG).map((r,i)=>'<p><b>'+aiModes[i][0]+'</b> · '+r.n+' sonuç'+(r.n?' · ROI %'+(100*r.net/r.spent).toFixed(1)+' · En büyük düşüş '+dec(r.dd)+' birim'+(r.count?' · Brier '+(r.b/r.count).toFixed(3)+' · Log-loss '+(r.l/r.count).toFixed(3):'')+(r.quotes?' · Son oran farkı %'+(100*r.clv/r.quotes).toFixed(1):''):'')+'</p>').join('')+'<small>Kolon başına bir birim. Tekrarlanan ve eksik sonuçlu kuponlar hariç. Düşüş kupon oluşturma sırasına, hata ölçüleri seçimlere göredir. Son gözlenen oran gerçek kapanış olmayabilir.</small>'
+ const fit=comboFit(RESULT_ARCHIVE,Date.now())
+ a.insertAdjacentHTML('beforeend','<p>Kombo · '+[...fit.values()].filter(x=>x.n>=10).length+' seçim türünde en az 10 doğrulanmış örnek</p>')
+ $('logbook').before(a)
+ const data=document.createElement('details');data.id='checks'
+ data.innerHTML='<summary>Fikstür denetimi</summary>'+SEASONS.map(s=>{const n=checkSeason(s,matches[0]?.date||'');return '<details><summary>'+esc(s.name)+' · '+n.length+' not</summary>'+n.map(x=>'<p>'+esc(x)+'</p>').join('')+'</details>'}).join('')
+ backupBox.before(data)
+}
+
+document.querySelector('header').append($('views'))
+audits()
+$('metrics').append($('aiReport'),$('v8Report'),$('aiList').parentElement)
+const filters=document.createElement('details')
+filters.innerHTML='<summary>Özel bahisler ve KG filtresi</summary>'
+filters.append($('specialPanel'),$('turnPanel'))
+$('builder').append(filters)
 function switchPage(index){
+ $('metrics').hidden=index!==1;$('checks').hidden=index!==2;
+
  [...$('views').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
  pages.forEach(e=>e.hidden=index!==0);
  if(!index)leaguePanel();

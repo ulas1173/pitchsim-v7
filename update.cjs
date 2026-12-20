@@ -19,6 +19,19 @@ const file=fs.readFileSync(target,'utf8').replaceAll('\r\n','\n');
 const old=getData(file,'MATCHES_DATA'),archive=getData(file,'RESULT_ARCHIVE'),ledger=file.includes('const AUTO_LOG = ')?getData(file,'AUTO_LOG'):[];
 let special=file.includes('const SPECIAL_LOG = ')?getData(file,'SPECIAL_LOG'):[];
 const aiLogs=file.includes('const AI_LOG = ')?getData(file,'AI_LOG'):[];
+function lastPrices(m){
+ const last={}
+ if(m.oddsProvider!=='iddaa')return last
+ for(const s of aiLogs)for(const t of s.items){
+  if(t.key!==key(m)||t.start!==Date.parse(m.date+'T'+m.time+':00+03:00'))continue
+  const [group,index]=t.code.split('/'),market=m.markets?.[group]
+  let price=market?.odds?.[index]
+  if(!market)for(const [,name,,rows] of m.bulletin||[])for(const [label,value] of rows)if(name+' · '+label===t.name)price=value
+  const at=Date.parse(market?.at||m.oddsDate)
+  if(price>1&&at<t.start)last[t.code]={price,at}
+ }
+ return last
+}
 const archiveMap=new Map(archive.map(x=>[x.key,x]));
 const sleep=t=>new Promise(ok=>setTimeout(ok,t));
 async function page(url){
@@ -63,7 +76,7 @@ async function fillDaily(){
 
 async function results(){
  for(const m of old)if(!archiveMap.has(key(m))&&m.date!==day){
- archiveMap.set(key(m),{key:key(m),start:m.date+'T'+m.time+':00+03:00',status:'pending',v8sample:m.v8?.sample,turn:m.oddsProvider==='iddaa'&&m.bulletin?.length&&Date.parse(m.oddsDate)<Date.parse(m.date+'T'+m.time+':00+03:00')?{
+ archiveMap.set(key(m),{key:key(m),start:m.date+'T'+m.time+':00+03:00',status:'pending',last:lastPrices(m),v8sample:m.v8?.sample,turn:m.oddsProvider==='iddaa'&&m.bulletin?.length&&Date.parse(m.oddsDate)<Date.parse(m.date+'T'+m.time+':00+03:00')?{
   at:m.oddsDate,rows:m.bulletin.filter(r=>['Maç Sonucu','1. Yarı Sonucu','1. Yarı / Maç Sonucu','Çifte Şans','Karşılıklı Gol'].includes(r[1]))
  }:undefined,matchUrl:m.sources[0],source:m.sources[0],leagueUrl:m.historySource,ids:[m.home.id,m.away.id],matchId:m.matchId})
  }
@@ -73,12 +86,17 @@ async function results(){
   if(!tables.has(r.leagueUrl))tables.set(r.leagueUrl,page(r.leagueUrl).catch(()=>null));
   const league=await tables.get(r.leagueUrl);
   const v=league?.fixtures?.allMatches?.find(v=>v.id==r.matchId);
+  if(v&&v.home.id==r.ids[0]&&v.away.id==r.ids[1]){
+   if(v.status.cancelled||Date.parse(v.status.utcTime)!==Date.parse(r.start))r.scheduleChange=true
+   else delete r.scheduleChange
+  }
   if(v&&v.home.id==r.ids[0]&&v.away.id==r.ids[1]&&v.status.finished&&v.status.reason?.short==='FT'&&!v.status.cancelled&&!v.status.awarded&&Date.parse(v.status.utcTime)===Date.parse(r.start)&&/^\d+ - \d+$/.test(v.status.scoreStr)){
    Object.assign(r,{score:v.status.scoreStr.split(' - ').map(Number),verifiedAt:new Date().toISOString(),status:'FT90',source:r.leagueUrl});return
   }
  }
  const p=await page(r.source),s=p.header.status;
  if(r.matchId&&r.matchId!=p.general.matchId)return;
+ if(s.cancelled||Date.parse(s.utcTime)!==Date.parse(r.start))r.scheduleChange=true;
  if(s.finished&&!s.cancelled&&!s.awarded&&Date.parse(s.utcTime)===Date.parse(r.start)&&r.ids.every((id,i)=>id==p.header.teams[i].id)){
  const ft=s.reason.short==='FT'?s.scoreStr:null;
  if(ft&&/^\d+ - \d+$/.test(ft))Object.assign(r,{score:ft.split(' - ').map(Number),verifiedAt:new Date().toISOString(),status:'FT90'})
@@ -95,7 +113,7 @@ async function league(code){
  const standings=table.all||[],teams=cup?all.flatMap(m=>[m.home,m.away]).filter(t=>knownTeam(t,id)):standings;
  const name=cup?cupNames[id]+' '+p.details.selectedSeason:p.table[0].data.leagueName;
  seasons.push({id,day,cup,name,source,
- teamIds:Object.fromEntries(teams.map(t=>[t.name,t.id])),table:standings.map(t=>[t.name,t.played,t.wins,t.draws,t.losses,t.goalConDiff,t.pts]),
+ teamIds:Object.fromEntries(teams.map(t=>[t.name,String(t.id)])),table:standings.map(t=>[t.name,t.played,t.wins,t.draws,t.losses,t.goalConDiff,t.pts]),
  games:all.map(m=>[m.round||'—',m.status.utcTime?iso(m.status.utcTime).slice(0,16):'',m.home.name,m.away.name,m.status.cancelled?'İptal':m.status.finished?m.status.scoreStr:m.status.started?'Canlı':''])});
  const rows=all.filter(x=>(!cup||(knownTeam(x.home,id)&&knownTeam(x.away,id)))&&x.status.utcTime&&!x.status.started&&!x.status.cancelled&&iso(x.status.utcTime).startsWith(day));
  return rows.map(x=>({x,source,all,table,id,cup,priority:(leagues.length-leagues.indexOf(code))*3-pos(x.home.id)-pos(x.away.id)+(id==='71'?100:0)}))
@@ -113,12 +131,12 @@ async function fixture({x,all,source,table,id,cup}){
  assert.equal(String(p.general.matchId),String(x.id));assert(!status.started&&!status.cancelled&&iso(status.utcTime).startsWith(day));
  const c=p.content,{lineup:l,matchFacts:f,weather:w}=c,{Stadium:stad,Tournament:t,Referee:ref}=f.infoBox;
  const existing=old.find(m=>m.date===day&&m.home.id==x.home.id&&m.away.id==x.away.id);
- const prior=all.filter(v=>v.status.finished&&v.status.reason?.short==='FT'&&v.status.utcTime&&iso(v.status.utcTime).slice(0,10)<day&&Number(v.round)>0&&/^\d+ - \d+$/.test(v.status.scoreStr)).sort((a,b)=>Date.parse(a.status.utcTime)-Date.parse(b.status.utcTime));
- const history=prior.map(v=>[v.home.name,v.away.name,...v.status.scoreStr.split(' - ').map(Number),+v.round]);
+ const prior=all.filter(v=>!v.status.cancelled&&!v.status.awarded&&v.status.finished&&v.status.reason?.short==='FT'&&v.status.utcTime&&iso(v.status.utcTime).slice(0,10)<day&&Number(v.round)>0&&/^\d+ - \d+$/.test(v.status.scoreStr)).sort((a,b)=>Date.parse(a.status.utcTime)-Date.parse(b.status.utcTime));
+ const history=prior.map(v=>[v.home.name,v.away.name,...v.status.scoreStr.split(' - ').map(Number),+v.round,Date.parse(v.status.utcTime)]);
  const teams=[x.home,x.away].map((v,j)=>{
  const lineup=l?.[j?'awayTeam':'homeTeam'],last=l?.lineupType==='lastStarting11';
  const oldTeam=existing?.[j?'away':'home'],tab=table.all?.find(z=>z.id==v.id),xt=table.xg?.find(z=>z.id==v.id);
- const games=(f.teamForm?.[j]||[]).filter(z=>Date.parse(z.date.utcTime)<Date.parse(status.utcTime)).sort((a,b)=>Date.parse(a.date.utcTime)-Date.parse(b.date.utcTime)).slice(-5);
+ const games=(f.teamForm?.[j]||[]).filter(z=>/^[WDL]$/.test(z.resultString)&&Date.parse(z.date.utcTime)+5400000<Math.min(Date.now(),Date.parse(status.utcTime))).sort((a,b)=>Date.parse(a.date.utcTime)-Date.parse(b.date.utcTime)).slice(-5);
  const unavailable=lineup?.unavailable||[],starters=lineup?.starters||[];
  const xi=starters.filter(a=>!unavailable.some(b=>a.id===b.id)).map(z=>z.name);
  const absent=unavailable.map(a=>{
@@ -208,8 +226,8 @@ async function addIddaa(data){
     const odds=labels.map(n=>y.o.find(o=>o.n===n)?.odd);
     if(odds.every(v=>Number.isFinite(v)&&v>=1))markets[key]={odds,at,mbs:y.mbc,name,labels};
    }
-   if(!markets.ms)continue;
-   Object.assign(m,{markets,odds:markets.ms.odds,oddsDate:at,oddsSource:source,oddsProvider:'iddaa',iddaaId:x.i,mbs:markets.ms.mbs});count++;
+   if(!Object.keys(markets).length)continue;
+   Object.assign(m,{markets,odds:markets.ms?.odds||null,oddsDate:at,oddsSource:source,oddsProvider:'iddaa',iddaaId:x.i,mbs:markets.ms?.mbs||1});count++;
   }
   log('iddaa MS '+count+'/'+data.length);await fullMarkets(data.filter(m=>m.oddsDate===at&&m.iddaaId))
  }catch(e){log('iddaa: '+e.message)}
