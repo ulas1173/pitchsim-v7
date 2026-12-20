@@ -117,8 +117,71 @@ header{flex-wrap:wrap;gap:12px}header #date{order:0;width:auto;margin-left:auto;
 #aiModes small{color:#adc1d6;font-size:13px}#betForm{margin-top:16px}#builder details{margin:10px 0}#slip:empty{display:none}#slip a{color:#80eacb}
 #metrics,#checks{margin-block:18px}#metrics p{line-height:1.6}#aiReport{line-height:1.6}
 @media(max-width:700px){header #views{width:100%;justify-content:space-between}header #views button{flex:1;padding:8px 3px;font-size:13px}header #date{font-size:12px}#builder{padding:12px}header{gap:6px}}
+
+html.light{color-scheme:light;--mut:#526174;--line:#e1e6eb;--g:#15803d;--b:#1760af}
+.light body{background:#f6f7f9;color:#111827}
+.light :is(nav,header,main,dialog) :is(div,section,details,summary,button,input,select,span,article,table,td,th,form,label),.light :is(nav,dialog,header){background:#fff!important;color:#172235!important;border-color:var(--line)!important;box-shadow:none!important}
+.light body :is(h1,h2,h3,h4,b,strong,p,em,time){color:#172235!important}
+.light body :is(small,label){color:var(--mut)!important}
+.light body :is(a,.brand em,.topPick b,.tip em){color:#13723b!important}
+.light body :is(#betForm button,button[aria-pressed=true],button.active,#jump){background:#15803d!important;color:white!important}
+.light body button[aria-pressed=true] small{color:white!important}
+.light body button:hover,.light #grid .best3 span:first-child{background:#ecfdf3!important;color:#126836!important}
+body header,body main{max-width:1220px;margin:auto;padding:10px 16px}
+body header{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+body #theme{font-size:12px;border:1px solid var(--line);border-radius:20px;padding:6px 12px;min-height:32px;width:auto}
+body main:has(#studio:not([hidden])){display:grid;grid-template-columns:minmax(0,1fr) 365px;gap:10px 16px;align-items:start}
+main>*{min-width:0;grid-column:1}
+main #studio:not([hidden]){grid-column:2;grid-row:1/10;display:block;margin:0;position:sticky;top:10px;max-height:calc(100vh - 20px);overflow:auto;scroll-margin:80px}
+main #studio :is(#builder,#picks),main #grid .card{border:1px solid var(--line);border-radius:14px;padding:12px;margin:0 0 8px}
+main #studio :is(h2,h3),main #title{font-size:16px;margin:0 0 6px}
+main #studio :is(#betForm,#aiModes,#ideas){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:6px 0}
+main #studio #ideas{grid-template-columns:1fr}
+main #studio :is(button,input,select,summary,details),main #tools :is(input,select){font-size:12px;min-height:34px;height:auto;padding:6px;border-radius:8px;margin:0;min-width:0;max-width:100%}
+main #studio :is(label,small,p,.tip,.tip *){font-size:12px;line-height:1.4;min-width:0}
+main #studio .tip{padding:6px 0;margin:0;gap:5px}
+main #studio .checkPick{display:flex;align-items:center;gap:6px}
+main #studio .checkPick input{width:16px;flex:none}
+main #betForm button{align-self:end}
+main>.row,main #tools,main #legend{margin:0;padding:5px}
+main #grid{display:grid;grid-template-columns:1fr;gap:6px;margin:0}
+main #grid .card:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) 145px 185px;align-items:center;text-align:left;gap:12px;padding:9px 14px;min-height:0;height:auto;margin:0}
+main #grid .team{margin:2px 0;padding:0;font-size:13px;gap:6px;min-height:0}
+main #grid .team :is(img,.crest){width:19px;height:19px;font-size:10px}
+main #grid .team b{font-size:13px;white-space:normal}
+main #grid .best3{grid-template-columns:1fr 1fr;margin:0;gap:4px}
+main #grid .best3 span{padding:6px 2px;font-size:12px;border:1px solid var(--line)}
+main #grid .best3 b{font-size:16px}
+main #grid .topPick{font-size:12px;border-left:1px solid var(--line);padding-left:12px}
+main #grid .topPick strong{display:block;font-size:13px}
+main #grid small{font-size:11px}
+#jump{display:none}
+#grid{scroll-margin-top:110px}
+main #grid .topPick strong{letter-spacing:normal;line-height:1.3}
+main #builder #aiModes button,main #legend summary{padding:6px;font-size:13px;min-height:32px}
+main #builder #aiModes button small{display:block;font-weight:400;font-size:11px}
+main #legend:not([open]),main #legend summary{height:auto;min-height:0;margin:0;padding:4px;line-height:1.4}
+main #grid .card{letter-spacing:normal}
+body header #theme{order:5}
+@media(min-width:971px){body main:has(#studio:not([hidden])){grid-template-rows:repeat(4,max-content) auto}}
+
+@media(max-width:970px){
+body main:has(#studio:not([hidden])){display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:8px 10px 72px}
+main #studio:not([hidden]){position:static;max-height:none;overflow:visible;order:10}
+body header{padding:8px;gap:5px}
+body header #views{order:6;width:100%;margin:0}
+body header #date{font-size:11px;margin-left:auto}
+body header .brand{font-size:15px}
+#jump:not([hidden]){display:block;position:fixed;bottom:12px;right:14px;z-index:5;border-radius:25px;padding:10px 18px}
+}
+@media(max-width:620px){
+main #grid .card:not([hidden]){grid-template-columns:minmax(0,1fr) 115px;gap:5px;padding:8px 10px}
+main #grid .topPick{grid-column:1/-1;display:flex;align-items:center;gap:5px;border:0;border-top:1px solid var(--line);padding:5px 0 0;flex-wrap:wrap}
+main #grid .topPick strong{font-size:12px;margin-right:auto}
+main #tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+}
 </style>
-<a class="skip" href="#views">İçeriğe geç</a><nav><header><div class="brand" translate="no"><svg viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="11" fill="#00e676"/><path d="M10 29V11H23A6 6 0 0 1 23 23H16M22 29L30 21" stroke="#0b1922" stroke-width="4" fill="none"/></svg>PitchSim <em>V8.1</em></div><b id="date"></b></header></nav>
+<a class="skip" href="#views">İçeriğe geç</a><nav><header><div class="brand" translate="no"><svg viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="11" fill="#00e676"/><path d="M10 29V11H23A6 6 0 0 1 23 23H16M22 29L30 21" stroke="#0b1922" stroke-width="4" fill="none"/></svg>PitchSim <em>V8.1</em></div><b id="date"></b><button id="theme" type="button"></button></header></nav>
 <main><h1 id="mainHeading">Günün maçları</h1><p hidden id="info"></p>
 <div id="views"><button aria-pressed="true">Maçlar</button><button aria-pressed="false">Performans</button><button aria-pressed="false">Veriler</button></div><div class="row"><h2 aria-live="polite" id="title"></h2><small>Türkiye saati · TSİ</small></div><div id="grid"></div></main>
 <dialog id="modal"><div id="head" class="row"><b id="fixture"></b><button aria-label="Kapat" onclick="$('modal').close()">✕</button></div><div id="body"></div></dialog>
@@ -719,9 +782,8 @@ function renderCards(){ forecasts.clear();$('grid').replaceChildren();matches.fo
  forecasts.set(m,{m,d:stats,opts:choices(m,stats),a,b,r});
  const level=first<.45||first-second<.10?'risk':first>=.60?'clear':'mid';
  el.dataset.level=level;
- el.innerHTML='<div class="row"><small>'+esc(m.league)+'</small><time>'+esc(m.time)+'</time></div>'+team(m.home)+team(m.away)+trio(stats)+'<div class="row"><small>'+({risk:'Belirsiz',mid:'Orta güven',clear:'Belirgin favori'})[level]+'</small><small>Skor tablosu ↗</small></div>';
- el.dataset.over=stats.over;el.dataset.fav=Math.max(...stats.out);
- el.insertAdjacentHTML('beforeend','<div class="row compact">'+stats.out.map((p,i)=>'<span class="'+(p===first?'lead':'')+'">'+['1','X','2'][i]+' <b>'+percent(p)+'</b></span>').join('')+'</div>');
+ el.dataset.over=stats.over;el.dataset.fav=first;
+ el.innerHTML='<div class="clubs"><small>'+esc(m.time)+' · '+esc(m.league)+'</small>'+team(m.home)+team(m.away)+'</div><div class="best3">'+stats.scores.slice(0,2).map(([score,p])=>'<span><b>'+score+'</b>'+percent(p)+'</span>').join('')+'</div><div class="topPick"></div>';
  el.onclick=()=>openMatch(m);$('grid').append(el)
 })}
 renderCards();
@@ -874,7 +936,7 @@ function panels(m,d){
 }
 
 function entries(){return JSON.parse(localStorage.getItem(storageKey)||'[]')}
-function storeEntries(list){localStorage.setItem(storageKey,JSON.stringify(list));journal();renderCards();ideas();cards=[...$("grid").children];filterCards()}
+function storeEntries(list){localStorage.setItem(storageKey,JSON.stringify(list));journal();renderCards();showTopPicks();ideas();cards=[...$("grid").children];filterCards()}
 
 function evaluateTips(list){
  let brier=0,loss=0,n=0;
@@ -911,7 +973,7 @@ function journal(){
  })
  }catch{el.textContent='Yerel kayıt okunamadı.'}
 }
-$('grid').insertAdjacentHTML('beforebegin','<div id="tools"><select aria-label="Lig seç" id="leagueSelect"></select><input type="search" id="search" placeholder="Takım ara…" aria-label="Takım veya lig ara"><select id="sort" aria-label="Sıralama"><option value="time">Başlama saati</option><option value="fav">Favori yüzdesi</option><option value="over">2,5 Üst olasılığı</option></select><select id="confidence" aria-label="Güven filtresi"><option value="">Tüm güven düzeyleri</option><option value="clear">Belirgin favori</option><option value="mid">Orta güven</option><option value="risk">Belirsiz</option><option value="exclude">Belirsizleri gizle</option></select></div><details id="legend"><summary>Güven düzeyi nasıl okunur?</summary><p>1 ev sahibi, X beraberlik, 2 deplasman. En yüksek olasılık %45 altında veya ilk iki seçenek arasındaki fark 10 yüzde puandan azsa maç belirsizdir. %60 ve üzeri belirgin favori, kalanı orta güven olarak gösterilir. Bu etiketler tahminin doğruluk oranını ölçmez.</p></details><section id="leagueView" hidden></section><details id="logbook"><summary>Tahmin günlüğü · Öğrenme ve kalibrasyon</summary><section id="journal"></section></details>');
+$('grid').insertAdjacentHTML('beforebegin','<div id="tools"><select aria-label="Lig seç" id="leagueSelect"></select><input type="search" id="search" placeholder="Takım ara…" aria-label="Takım veya lig ara"><select id="sort" aria-label="Sıralama"><option value="time">Başlama saati</option><option value="fav">Favori yüzdesi</option><option value="over">2,5 Üst olasılığı</option></select><select id="confidence" aria-label="Güven filtresi"><option value="">Tüm güven düzeyleri</option><option value="clear">Belirgin favori</option><option value="mid">Orta güven</option><option value="risk">Belirsiz</option><option value="exclude">Belirsizleri gizle</option></select></div><details id="legend"><summary>İlk 2 skor ve en olası bahis nasıl okunur?</summary><p>Skorların altındaki yüzdeler model olasılıklarıdır. En olası bahis, modelin hesaplayabildiği oranlı seçenekler arasından seçilir. Oran yoksa temel model tahmini gösterilir. Maça dokunarak ayrıntıları açabilirsin.</p><p>1 ev sahibi, X beraberlik, 2 deplasman. En yüksek olasılık %45 altında veya ilk iki seçenek arasındaki fark 10 yüzde puandan azsa maç belirsizdir. %60 ve üzeri belirgin favori, kalanı orta güven olarak gösterilir. Bu etiketler tahminin doğruluk oranını ölçmez.</p></details><section id="leagueView" hidden></section><details id="logbook"><summary>Tahmin günlüğü · Öğrenme ve kalibrasyon</summary><section id="journal"></section></details>');
 if(syncNote)$('logbook').querySelector('summary').append(' · '+syncNote);
 $('logbook').ontoggle=journal;
 let cards=[...$('grid').children];
@@ -1610,10 +1672,16 @@ function proof(box,items,systems=[]){
   return '<p><b>'+esc(t.m.home.name+' – '+t.m.away.name)+'</b><br>'+esc(t.name)+' için modelin tahmini '+aiFormat(t.p)+'. '+(fair?'Marj çıkarıldığında piyasa '+aiFormat(fair)+'. ':'')+'Beklenen net getiri %'+((t.p*t.price-1)*100).toFixed(1)+'. '+(against?'Örneğin '+against[0]+' biterse bu seçim kaybeder.':'')+'</p>'
  }).join('')+'<small>Beklenen getiri model tahminidir. Aynı lig ve benzer bahisler birlikte risk taşıyabilir.</small>'
  const row=document.createElement('div');row.className='row'
- row.innerHTML='<button type="button">Kuponu kopyala</button><a href="https://www.iddaa.com/" target="_blank" rel="noopener">İddaa’yı aç ↗</a>'
+ row.innerHTML='<button type="button">Kuponu kopyala</button><a href="https://www.iddaa.com/program/futbol" target="_blank" rel="noopener">İddaa bülteni ↗</a>'
  row.firstChild.onclick=async()=>{const str=items.map(t=>t.m.home.name+' – '+t.m.away.name+' · '+t.name+' @ '+t.price).join('\n')+(systems.length?'\nSistem '+systems.join('-'):'')
  try{await navigator.clipboard.writeText(str);row.firstChild.textContent='Kopyalandı'}catch{prompt('Seçimleri kopyala',str)}}
  box.append(d,row)
+ if(items.every(t=>t.m.oddsProvider==='iddaa')){
+  const check=document.createElement('details')
+  check.innerHTML='<summary>İddaa’da elle ekle · 0/'+items.length+'</summary><small>Bültende takımı ara, seçim ve oranı kontrol edip işaretle. Otomatik aktarım yapılmaz.</small>'+items.map(t=>'<label class="checkPick"><input type="checkbox">'+esc(t.m.time+' '+t.m.home.name+' – '+t.m.away.name+' · '+t.name+' @ '+dec(t.price))+'</label>').join('')
+  check.onchange=()=>check.firstChild.textContent='İddaa’da elle ekle · '+check.querySelectorAll(':checked').length+'/'+items.length
+  box.append(check)
+ }
 }
 function settle(lines,systems){
  // Elementary symmetric sums preserve every purchased column, including refunds.
@@ -1704,7 +1772,7 @@ function switchPage(index){
  $('metrics').hidden=index!==1;$('checks').hidden=index!==2;
 
  [...$('views').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
- pages.forEach(e=>e.hidden=index!==0);
+ pages.forEach(e=>e.hidden=index!==0);if($('jump'))$('jump').hidden=index!==0;
  if(!index)leaguePanel();
  $('logbook').hidden=index!==1;backupBox.hidden=index!==2;
  $('logbook').open=index===1;backupBox.open=index===2;
@@ -1714,4 +1782,28 @@ function switchPage(index){
 Array.from($('views').children,(b,i)=>b.onclick=()=>switchPage(i));switchPage(0);
 $('title').textContent=matches.length+' karşılaşma · '+SEASONS.length+' organizasyon';
 
+function showTopPicks(){
+ const top=new Map(aiPool(aiHistory(AI_LOG)).map(([t])=>[t.m,t]))
+ matches.forEach((m,i)=>{
+  const t=top.get(m),pick=t||forecasts.get(m).opts.slice().sort((a,b)=>b.p-a.p)[0]
+  cards[i].querySelector('.topPick').innerHTML='<small>'+(t?'İddaa · En olası':'Model · Oran yok')+'</small><strong>'+esc(pick.name.replace(/^Karşılaşma Özel Bahisleri · /,"").replace(" Dakika Aralığında Gol Olur"," dk gol olur"))+'</strong><b>'+percent(pick.p)+'</b>'+(t?' · '+dec(t.price):'')
+ })
+}
+showTopPicks()
+function theme(dark){
+ document.documentElement.classList.toggle('light',!dark)
+ $('theme').textContent=dark?'☀ Açık':'☾ Koyu'
+}
+let darkMode=false
+try{darkMode=localStorage.getItem('pitch-dark')==='1'}catch{}
+theme(darkMode)
+$('theme').onclick=()=>{
+ theme(darkMode=!darkMode)
+ try{localStorage.setItem('pitch-dark',darkMode?'1':'0')}catch{}
+}
+$('builder').querySelector('h2').textContent='Kuponum'
+$('studio').insertAdjacentHTML('afterend','<button id="jump">Kuponum ↓</button>')
+const couponVisible=()=>$('studio').getBoundingClientRect().top<innerHeight*.65
+$('jump').onclick=()=>$(couponVisible()?'grid':'studio').scrollIntoView({block:'start'})
+addEventListener('scroll',()=>{if($('jump').offsetWidth)$('jump').textContent=couponVisible()?'Maçlar ↑':'Kuponum ↓'},{passive:true})
 </script></html>
