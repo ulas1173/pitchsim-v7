@@ -211,7 +211,7 @@ async function addIddaa(data){
  const source='https://www.iddaa.com/program/futbol';
  const url='https://sportsbookv2.iddaa.com/sportsbook/events?st=1&type=0&version=0&live=true';
  const ids={71:584,47:43,87:129,55:143,54:45,53:0,57:322,61:566,48:52,165:1980};
- const aliases={'ac milan':'milan','as roma':'roma','como 1907':'como','rb leipzig':'leipzig','borussia dortmund':'b. dortmund','bayer leverkusen':'b. leverkusen','tottenham hotspur':'tottenham','racing santander':'santander','hamburger sv':'hamburg','coventry city':'coventry','mainz 05':'mainz','1. fc köln':'köln','wolverhampton wanderers':'wolverhampton','birmingham city':'birmingham','west ham united':'west ham','preston north end':'preston','bolton wanderers':'bolton','charlton athletic':'charlton'};
+ const aliases={'ac milan':'milan','as roma':'roma','como 1907':'como','rb leipzig':'leipzig','borussia dortmund':'b. dortmund','bayer leverkusen':'b. leverkusen','tottenham hotspur':'tottenham','racing santander':'santander','hamburger sv':'hamburg','coventry city':'coventry','mainz 05':'mainz','1. fc köln':'köln','wolverhampton wanderers':'wolverhampton','birmingham city':'birmingham','west ham united':'west ham','preston north end':'preston','bolton wanderers':'bolton','charlton athletic':'charlton','académico viseu':'a. de viseu','sporting cp':'sporting lizbon','estoril':'estoril praia'};
  const norm=s=>{const t=String(s).toLowerCase().trim().replace(/^(?:afc|fc|sc) | fc$/g,'');return aliases[t]||t};
  try{
   const res=await fetch(url,{signal:AbortSignal.timeout(12000),redirect:'error'});
@@ -237,8 +237,8 @@ async function addIddaa(data){
    if(!Object.keys(markets).length)continue;
    Object.assign(m,{markets,odds:markets.ms?.odds||null,oddsDate:at,oddsSource:source,oddsProvider:'iddaa',iddaaId:x.i,mbs:markets.ms?.mbs||1});count++;
   }
-  log('iddaa MS '+count+'/'+data.length);await fullMarkets(data.filter(m=>m.oddsDate===at&&m.iddaaId))
- }catch(e){log('iddaa: '+e.message)}
+  log('iddaa MS '+count+'/'+data.length);await fullMarkets(data.filter(m=>m.oddsDate===at&&m.iddaaId));return true
+ }catch(e){log('iddaa: '+e.message);return false}
 }
 
 function syncDoubleChance(data){
@@ -253,11 +253,11 @@ function syncDoubleChance(data){
 }
 async function refreshBulletin(){
  if(!old.length||old.some(m=>m.date!==day)){log('Stale fixture date, starting full refresh '+day);return main()}
- const before=json(old);
  if(old.some(m=>!m.home.eloDate&&Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now()))await require('./elo.cjs').enrich(old,day,log);
  for(const m of old)if(Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now())require('./context.cjs').trace(m);
- await addIddaa(old);syncDoubleChance(old);
- if(before===json(old)){if(old.some(m=>Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now()))throw Error('Bülten yenilenemedi');return}
+ const before=json(old),refreshed=await addIddaa(old);syncDoubleChance(old);
+ if(!refreshed)throw Error('İddaa bülten kaynağına ulaşılamadı; önceki veriler korundu')
+ if(before===json(old)){log('İddaa bülteni kontrol edildi, güncellenecek oran değişikliği yok');return}
  const pending=old.filter(m=>Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now());
  if(pending.length&&!pending.some(m=>m.bulletin?.length))throw Error('Detay alınamadı');
  seasons=getData(file,'SEASONS');
