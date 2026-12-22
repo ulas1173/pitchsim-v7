@@ -53,7 +53,7 @@ jobs:
           git add public/index.html public/data.json
           git diff --cached --quiet || git commit -m 'Refresh match data'
           git push
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: public
   publish:
