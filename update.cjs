@@ -7,10 +7,10 @@ const iso=t=>new Date(Date.parse(t)+10800000).toISOString(),today=iso(new Date()
 const day=process.argv[2]==='today'?today:process.argv[2]||today;
 assert(/^\d{4}-\d\d-\d\d$/.test(day)&&day>=today);
 const log=x=>{const line=new Date().toISOString()+' '+x;console.log(line);fs.appendFileSync('status.log',line+'\n')};
-const leagues=["71/super-lig","47/premier-league","87/laliga","55/serie","54/bundesliga","53/ligue-1","57/eredivisie","61/liga-portugal","48/championship","165/1-lig"];
-const cups=["42/champions-league","73/europa-league","10216/conference-league","9806/uefa-nations-league","50/euro","77/world-cup","78/fifa-club-world-cup"];
+const leagues=["71/super-lig","47/premier-league","87/laliga","55/serie","54/bundesliga","53/ligue-1","57/eredivisie","61/liga-portugal","48/championship","165/1-lig","64/premiership","40/first-division","135/super-league-1","120/super-league","69/super-league"];
+const cups=["42/champions-league","73/europa-league","10216/conference-league","9806/uefa-nations-league","50/euro","77/world-cup","78/fifa-club-world-cup","151/turkish-cup","132/fa-cup","133/efl-cup","139/supercopa-de-espana","141/coppa-italia","209/dfb-pokal","134/coupe-de-france","235/knvb-cup","186/taca-de-portugal","137/scottish-cup","149/belgian-cup","145/greece-cup"];
 const competitions=[...leagues,...cups];
-const cupNames={42:"UEFA Şampiyonlar Ligi",73:"UEFA Avrupa Ligi",10216:"UEFA Konferans Ligi",9806:"UEFA Uluslar Ligi A",50:"UEFA Avrupa Şampiyonası",77:"FIFA Dünya Kupası",78:"FIFA Kulüpler Dünya Kupası"};
+const cupNames={42:"UEFA Şampiyonlar Ligi",73:"UEFA Avrupa Ligi",10216:"UEFA Konferans Ligi",9806:"UEFA Uluslar Ligi A",50:"UEFA Avrupa Şampiyonası",77:"FIFA Dünya Kupası",78:"FIFA Kulüpler Dünya Kupası",151:"Türkiye Kupası",132:"FA Cup",133:"EFL Cup",139:"İspanya Süper Kupası",141:"Coppa Italia",209:"DFB-Pokal",134:"Coupe de France",235:"KNVB Cup",186:"Taça de Portugal",137:"Scottish Cup",149:"Belgian Cup",145:"Yunanistan Kupası"};
 const knownTeam=(t,id)=>!(id==="9806"&&t.name.includes("/"))&&Number(t.id)>0&&t.name&&!/^(winner |loser |tbd|[1-4][a-z]+$|[a-z][1-4]$)/i.test(t.name);
 let seasons=[];
 const json=x=>JSON.stringify(x).replaceAll('<','\\u003c');
