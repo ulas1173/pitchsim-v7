@@ -1,4 +1,4 @@
-<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b0f19"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon.png"><title>PitchSim AI V11</title>
+<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b0f19"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icon.png"><title>PitchSim AI V12</title>
 <script>
 // PitchSim V7 · Günlük veri ve doğrulanmış sonuçlar
 // Her tarih güncellemesinde önceki maçları koru. Yalnız doğrulanmış 90 dakika skorlarını ekle.
@@ -162,6 +162,10 @@ main #builder #aiModes button,main #legend summary{padding:6px;font-size:13px;mi
 main #builder #aiModes button small{display:block;font-weight:400;font-size:11px}
 main #legend:not([open]),main #legend summary{height:auto;min-height:0;margin:0;padding:4px;line-height:1.4}
 main #grid .card{letter-spacing:normal}
+main #grid .card.ai-assisted{background:#18243c;border-color:#829cff}
+main #grid .ai-badge{display:inline-block;margin-left:6px;padding:2px 6px;border:1px solid #829cff;border-radius:5px;background:#26385e;color:#e3eaff;font-size:10px;font-weight:700;line-height:1.3;vertical-align:middle}
+.light body main #grid .card.ai-assisted{background:#edf1ff!important;border-color:#4966bd!important}
+.light body main #grid .ai-badge{background:#e2e9ff!important;border-color:#4966bd!important;color:#233e88!important}
 body header #theme{order:5}
 @media(min-width:971px){body main:has(#studio:not([hidden])){grid-template-rows:repeat(4,max-content) auto}}
 
@@ -208,7 +212,7 @@ main #studio #slip .slipFoot{margin:5px 0}
 .light body #slip .tip[data-risk=red] .riskLabel,.light body #slip .tip[data-risk=orange] .riskLabel{color:#ab301e!important}
 .light body #slip .slipFoot button{background:#15803d!important;color:white!important}
 </style>
-<a class="skip" href="#views">İçeriğe geç</a><nav><header><div class="brand" translate="no"><svg viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="11" fill="#00e676"/><path d="M10 29V11H23A6 6 0 0 1 23 23H16M22 29L30 21" stroke="#0b1922" stroke-width="4" fill="none"/></svg>PitchSim <em>V11</em></div><b id="date"></b><button id="theme" type="button"></button></header></nav>
+<a class="skip" href="#views">İçeriğe geç</a><nav><header><div class="brand" translate="no"><svg viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="11" fill="#00e676"/><path d="M10 29V11H23A6 6 0 0 1 23 23H16M22 29L30 21" stroke="#0b1922" stroke-width="4" fill="none"/></svg>PitchSim <em>V12</em></div><b id="date"></b><button id="theme" type="button"></button></header></nav>
 <main><h1 id="mainHeading">Günün maçları</h1><p hidden id="info"></p>
 <div id="views"><button aria-pressed="true">Maçlar</button><button aria-pressed="false">Performans</button><button aria-pressed="false">Veriler</button></div><div class="row"><h2 aria-live="polite" id="title"></h2><small>Türkiye saati · TSİ</small></div><div id="grid"></div></main>
 <dialog id="modal"><div id="head" class="row"><b id="fixture"></b><button aria-label="Kapat" onclick="$('modal').close()">✕</button></div><div id="body"></div></dialog>
@@ -399,8 +403,13 @@ function v8Flags(m){
 function v8Forecast(m,base){
  const inputs=contextVector(m);
  const trial=inputs?base.map((x,i)=>clamp(x*Math.exp(v8Fit.shift(inputs[i])),.1,5)):base;
- return {base,trial,inputs,rho:group(m).rho,flags:v8Flags(m)}
+ return {base,trial:hybridGoals(trial,m.v8?.ai?.goals),inputs,rho:group(m).rho,flags:v8Flags(m)}
 }
+function hybridGoals(base,ai){
+ if(!Array.isArray(base)||base.length!==2||!base.every(Number.isFinite)||!Array.isArray(ai)||ai.length!==2||!ai.every(x=>Number.isFinite(x)&&x>=.2&&x<=4.5))return base;
+ return base.map((x,i)=>x+clamp((ai[i]-x)*.5,-.6,.6))
+}
+function hasValidAIGoals(m){return Array.isArray(m.v8?.ai?.goals)&&m.v8.ai.goals.length===2&&m.v8.ai.goals.every(x=>Number.isFinite(x)&&x>=.2&&x<=4.5)}
 function v8Snapshots(){
  const combos=new Map(aiPool(aiHistory(AI_LOG)).map(row=>[row[0].m,row.filter(t=>/^(goals|combo|both)\//.test(t.code)).map(t=>[t.code,t.raw])]))
  return matches.map(m=>{
@@ -436,7 +445,7 @@ function v8Panel(m){
  };
  const prices=v.prices||[],fmt=x=>x.odds.map(dec).join(' / ');
  return '<section class="v8"><b>Maç yorumu</b><p>'+esc(why)+'</p><b>Karşı görüş</b><p>'+esc(counter)+'</p>'+
- (v.ai?'<details class="v8ai"><summary>Yapay zekâ analizi · '+stamp(v.ai.at)+'</summary><p>'+esc(v.ai.analysis)+'</p><p>'+esc(v.ai.counter)+'</p><small>Otomatik yorum hata içerebilir. Tahmin yüzdelerini değiştirmez.</small></details>':'')+
+ (v.ai?'<details class="v8ai"><summary>Yapay zekâ analizi · '+stamp(v.ai.at)+'</summary><p>'+esc(v.ai.analysis)+'</p><p>'+esc(v.ai.counter)+'</p>'+(Array.isArray(v.ai.goals)?'<small>Hibrit gol beklentisi · '+dec(v8Forecast(m,baseGoals(m)).trial[0])+' – '+dec(v8Forecast(m,baseGoals(m)).trial[1])+' · matematiksel tahmine sınırlı ağırlıkla eklenir.</small>':'<small>Skor etkisi için modelin sayısal gol tahmini yok.</small>')+'</details>':'')+
  team(m.home,v.home)+team(m.away,v.away)+(v.preview||[]).map(link).join('')+
  '<details><summary>İddaa oran hareketi · '+prices.length+' kayıt</summary><small>İlk gözlenen oran resmi açılıştan farklı olabilir. MS 1 / X / 2</small>'+prices.map(x=>'<p>'+stamp(x.at)+' · '+fmt(x)+'</p>').join('')+'</details>'+
  '<small>'+(v.updated?'Son kontrol '+stamp(v.updated)+' TSİ':'Güncel bağlam eksik.')+'</small></section>'
@@ -470,27 +479,46 @@ function marketGoals(m,goals,now=Date.now()){
   const sum=prices.reduce((s,x)=>s+1/x,0);
   if(sum>=.98&&sum<=1.5)return prices.map(x=>1/x/sum)
  }
- const ms=fair('ms',3),ou=fair('ou25',2);
- if(!ms||!ou)return goals;
- // Toplam golü Üst olasılığından, paylaşımı MS 1 - MS 2 farkından çöz.
- // Dixon-Coles düzeltmesi bu iki büyüklüğü değiştirmez.
- function solve(lo,hi,target,value){
-  for(let i=0;i<18;i++){
-   const mid=(lo+hi)/2;
-   if(value(mid)<target)lo=mid;else hi=mid
+ const ms=fair('ms',3),ou=fair('ou25',2),kg=fair('btts',2);
+ if(!ms&&!ou&&!kg)return goals;
+ const base=scoreMarkets(...goals,0),target=[...base.out,base.over,base.kg];
+ if(ms)for(let i=0;i<3;i++)target[i]=(target[i]+ms[i])*.5;
+ if(ou)target[3]=(target[3]+ou[1])*.5;
+ if(kg)target[4]=(target[4]+kg[0])*.5;
+ const loss=(a,b)=>{
+  const d=scoreMarkets(a,b,0),values=[...d.out,d.over,d.kg];
+  return values.reduce((sum,x,i)=>sum+(x-target[i])**2,0)
+ };
+ let [a,b]=goals,best=loss(a,b);
+ for(let step=1;step>=.01;step/=2){
+  let changed=true;
+  while(changed){
+   changed=false;
+   for(const [da,db] of [[step,0],[-step,0],[0,step],[0,-step]]){
+    const x=clamp(a+da,.2,5),y=clamp(b+db,.2,5),next=loss(x,y);
+    if(next<best){a=x;b=y;best=next;changed=true;break}
+   }
   }
-  return (lo+hi)/2
  }
- const total=solve(.2,10,ou[1],x=>1-Math.exp(-x)*(1+x+x*x/2));
- const home=solve(Math.max(.1,total-5),Math.min(5,total-.1),ms[0]-ms[2],x=>{
-  const [h,,a]=probabilities(x,total-x,0);
-  return h-a
- });
- return [home,total-home]
+ return [a,b]
+}
+function scoreMarkets(a,b,r){
+ const out=[0,0,0];let over=0,kg=0,x=Math.exp(-a);
+ for(let i=0;i<25;i++){
+  let y=Math.exp(-b);
+  for(let j=0;j<25;j++){
+   const p=x*y*tau(i,j,a,b,r);
+   out[i>j?0:i===j?1:2]+=p;
+   if(i+j>=3)over+=p;if(i*j)kg+=p;
+   y*=b/(j+1)
+  }
+  x*=a/(i+1)
+ }
+ return {out,over,kg}
 }
 function model(m,now=Date.now()){
  const base=baseGoals(m);
- return marketGoals(m,v8Fit.active?v8Forecast(m,base).trial:base,now)
+ return marketGoals(m,v8Fit.active||m.v8?.ai?.goals?v8Forecast(m,base).trial:base,now)
 }
 function baseGoals(m){
  const feedback=learned(m),league=leagueShift(m);
@@ -511,9 +539,13 @@ function pairedReport(list){
 
 function probabilities(a,b,r){
  const out=[0,0,0];let px=Math.exp(-a);
- for(let i=0;i<25;i++,px*=a/i){
+ for(let i=0;i<25;i++){
   let py=Math.exp(-b);
-  for(let j=0;j<25;j++,py*=b/j)out[i>j?0:i===j?1:2]+=px*py*tau(i,j,a,b,r)
+  for(let j=0;j<25;j++){
+   out[i>j?0:i===j?1:2]+=px*py*tau(i,j,a,b,r);
+   py*=b/(j+1)
+  }
+  px*=a/(i+1)
  }
  return out
 }
@@ -834,12 +866,14 @@ function verifyScores(a,b,r){
 function renderCards(){ forecasts.clear();$('grid').replaceChildren();matches.forEach(m=>{
  const [a,b]=model(m),el=document.createElement('button');
  el.className='card';
+ const aiAssisted=hasValidAIGoals(m)&&(v8Fit.active||hasValidAIGoals(m));
+ if(aiAssisted)el.classList.add('ai-assisted');
  const r=safeRho(a,b,group(m).rho),stats=exact(a,b,r),[first,second]=[...stats.out].sort((x,y)=>y-x);
  forecasts.set(m,{m,d:stats,opts:choices(m,stats),a,b,r});
  const level=first<.45||first-second<.10?'risk':first>=.60?'clear':'mid';
  el.dataset.level=level;
  el.dataset.over=stats.over;el.dataset.fav=first;
- el.innerHTML='<div class="clubs"><small>'+esc(m.time)+' · '+esc(m.league)+'</small>'+team(m.home)+team(m.away)+'<small class="goalPair">Gol beklentisi · '+dec(a)+' / '+dec(b)+'</small></div><div class="best3">'+stats.scores.slice(0,2).map(([score,p])=>'<span><b>'+score+'</b>'+percent(p)+'</span>').join('')+'</div><div class="topPick"></div>';
+ el.innerHTML='<div class="clubs"><small>'+esc(m.time)+' · '+esc(m.league)+(aiAssisted?'<span class="ai-badge">AI katkılı</span>':'')+'</small>'+team(m.home)+team(m.away)+'<small class="goalPair">Gol beklentisi · '+dec(a)+' / '+dec(b)+'</small></div><div class="best3">'+stats.scores.slice(0,2).map(([score,p])=>'<span><b>'+score+'</b>'+percent(p)+'</span>').join('')+'</div><div class="topPick"></div>';
  el.onclick=()=>openMatch(m);$('grid').append(el)
 })}
 renderCards();
@@ -847,13 +881,17 @@ function percent(v){return (v*100).toFixed(1).replace('.',',')+'%'}
 function safeUrl(u){try{return new URL(u).protocol==='https:'}catch{return false}}
 
 function exact(a,b,r){
- const scores=[],out=[0,0,0];let over=0,kg=0,total=0;
- for(let i=0,x=Math.exp(-a);i<=35;i++,x*=a/i)
- for(let j=0,y=Math.exp(-b);j<=35;j++,y*=b/j){
-  const p=x*y*tau(i,j,a,b,r);
-  out[i>j?0:i===j?1:2]+=p;total+=p;
-  if(i+j>=3)over+=p;if(i*j)kg+=p;
-  scores.push([i+' – '+j,p])
+ const scores=[],out=[0,0,0];let over=0,kg=0,total=0,x=Math.exp(-a);
+ for(let i=0;i<=35;i++){
+  let y=Math.exp(-b);
+  for(let j=0;j<=35;j++){
+   const p=x*y*tau(i,j,a,b,r);
+   out[i>j?0:i===j?1:2]+=p;total+=p;
+   if(i+j>=3)over+=p;if(i*j)kg+=p;
+   scores.push([i+' – '+j,p]);
+   y*=b/(j+1)
+  }
+  x*=a/(i+1)
  }
  return {scores:scores.sort((x,y)=>y[1]-x[1]),out,total,over,kg}
 }

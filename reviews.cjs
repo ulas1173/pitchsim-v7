@@ -25,7 +25,10 @@ function facts(m){
    leaders:s.leaders?.map(x=>[x.name,x.rating,x.starts]),absent:s.missing?.slice(0,4).map(x=>x.name),table:s.table,next:s.next,rotation:s.rotation,
    transfers:s.transfers?.slice(0,2),undatedHeadlines:s.news?.map(x=>x.title)}
  }
- return {id:String(m.matchId),league:m.league,home:side(m.home,v.home),away:side(m.away,v.away),previews:v.preview?.map(x=>x.title)}
+ return {id:String(m.matchId),league:m.league,home:side(m.home,v.home),away:side(m.away,v.away),mathGoals:[
+  [m.home.xG,v.away?.xGA].every(Number.isFinite)?(m.home.xG+v.away.xGA)/2:null,
+  [m.away.xG,v.home?.xGA].every(Number.isFinite)?(m.away.xG+v.home.xGA)/2:null
+ ],previews:v.preview?.map(x=>x.title)}
 }
 function clean(x){return typeof x==='string'&&x.length>=6&&x.length<700&&!/[<>]|https?:|sk-/i.test(x)}
 async function ask(prompt,input,max){
@@ -92,12 +95,12 @@ async function run(){
   while(pending.length&&!failed&&Date.now()<deadline){
    const batch=pending.splice(0,size);
    try{
-    const data=await ask('Her maç için şu biçimde dön {"notes":[{"id":"maç kimliği","analysis":"...","counter":"..."}]}. analysis alanında taktik eşleşmeyi iki takımdan sayısal bulgularla iki cümlede açıkla. counter alanında karşı görüş ve belirsizliği bir cümlede ver. Takım formunda G galibiyet B beraberlik M mağlubiyet. onTarget isabetli şut, allowed rakibe verilen isabetli şut ortalaması. İstatistikler son games maçtan. Başlıkları ve tahmini kadroları kesin bilgi sayma. Skor veya bahis önerme. Her alan 250 karakteri geçmesin.',batch.map(facts),Math.max(1000,500*batch.length));
+    const data=await ask('Her maç için JSON dön: {"notes":[{"id":"maç kimliği","analysis":"taktik eşleşmeyi sayısal bulgularla iki cümlede açıkla","counter":"karşı görüş ve belirsizliği bir cümlede ver","goals":[ev_gol_beklentisi,deplasman_gol_beklentisi]}]}. goals iki sayısal 90 dakika gol beklentisi olsun, 0.2-4.5 aralığında ve takım istatistikleriyle tutarlı. Takım formunda G galibiyet B beraberlik M mağlubiyet. onTarget isabetli şut, allowed rakibe verilen isabetli şut ortalaması. İstatistikler son games maçtan. Başlıkları ve tahmini kadroları kesin bilgi sayma. Skor veya bahis önerme. analysis/counter 250 karakteri geçmesin.',batch.map(facts),Math.max(1400,700*batch.length));
     let added=0;
     for(const m of batch){
      const note=data.notes?.find(x=>String(x.id)===String(m.matchId));
-     if(!clean(note?.analysis)||!clean(note?.counter)||Date.parse(m.date+'T'+m.time+':00+03:00')<=Date.now())continue;
-     m.v8.ai={analysis:note.analysis,counter:note.counter,model,at:Date.now()};added++;done++
+     if(!clean(note?.analysis)||!clean(note?.counter)||!Array.isArray(note?.goals)||note.goals.length!==2||!note.goals.every(x=>Number.isFinite(x)&&x>=.2&&x<=4.5)||Date.parse(m.date+'T'+m.time+':00+03:00')<=Date.now())continue;
+     m.v8.ai={analysis:note.analysis,counter:note.counter,goals:note.goals,model,at:Date.now()};added++;done++
     }
     if(!added)throw Error('No valid notes')
    }catch(e){error(e)}
