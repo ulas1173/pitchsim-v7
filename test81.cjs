@@ -64,6 +64,8 @@ assert.equal(comboFit([r],5999999).size,0)
 assert.equal(comboFit([r],6000001).get('both/Alt/Var').w,1)
 r.v8sample.at=1000
 assert.equal(comboFit([r],6000001).size,0)
+const reviews=fs.readFileSync('reviews.cjs','utf8')
+assert(reviews.includes("!Array.isArray(m.v8.ai?.goals)"))
 const d=require('./public/data.json')
 for(const s of d.seasons)assert(Object.values(s.teamIds).every(id=>typeof id==='string'))
 for(const m of d.matches)if(m.odds||m.bulletin?.length)assert.equal(m.oddsProvider,'iddaa')
