@@ -150,6 +150,7 @@ main #grid .team{margin:2px 0;padding:0;font-size:13px;gap:6px;min-height:0}
 main #grid .team :is(img,.crest){width:19px;height:19px;font-size:10px}
 main #grid .team b{font-size:13px;white-space:normal}
 main #grid .best3{grid-template-columns:1fr 1fr;margin:0;gap:4px}
+main #grid .best3 .scoreHint{grid-column:1/-1;color:#aebdd1;font-size:10px;line-height:1.3}
 main #grid .best3 span{padding:6px 2px;font-size:12px;border:1px solid var(--line)}
 main #grid .best3 b{font-size:16px}
 main #grid .topPick{font-size:12px;border-left:1px solid var(--line);padding-left:12px}
@@ -873,7 +874,7 @@ function renderCards(){ forecasts.clear();$('grid').replaceChildren();matches.fo
  const level=first<.45||first-second<.10?'risk':first>=.60?'clear':'mid';
  el.dataset.level=level;
  el.dataset.over=stats.over;el.dataset.fav=first;
- el.innerHTML='<div class="clubs"><small>'+esc(m.time)+' · '+esc(m.league)+(aiAssisted?'<span class="ai-badge">AI katkılı</span>':'')+'</small>'+team(m.home)+team(m.away)+'<small class="goalPair">Gol beklentisi · '+dec(a)+' / '+dec(b)+'</small></div><div class="best3">'+stats.scores.slice(0,2).map(([score,p])=>'<span><b>'+score+'</b>'+percent(p)+'</span>').join('')+'</div><div class="topPick"></div>';
+ el.innerHTML='<div class="clubs"><small>'+esc(m.time)+' · '+esc(m.league)+(aiAssisted?'<span class="ai-badge">AI katkılı</span>':'')+'</small>'+team(m.home)+team(m.away)+'<small class="goalPair">Gol beklentisi · '+dec(a)+' / '+dec(b)+'</small></div><div class="best3"><small class="scoreHint">Skor olasılıkları · düşük kesinlik</small>'+stats.scores.slice(0,2).map(([score,p])=>'<span><b>'+score+'</b>'+percent(p)+'</span>').join('')+'</div><div class="topPick"></div>';
  el.onclick=()=>openMatch(m);$('grid').append(el)
 })}
 renderCards();
