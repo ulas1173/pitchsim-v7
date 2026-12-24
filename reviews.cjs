@@ -95,12 +95,12 @@ async function run(){
   while(pending.length&&!failed&&Date.now()<deadline){
    const batch=pending.splice(0,size);
    try{
-    const data=await ask('Her maç için JSON dön: {"notes":[{"id":"maç kimliği","analysis":"taktik eşleşmeyi sayısal bulgularla iki cümlede açıkla","counter":"karşı görüş ve belirsizliği bir cümlede ver","goals":[ev_gol_beklentisi,deplasman_gol_beklentisi]}]}. goals iki sayısal 90 dakika gol beklentisi olsun, 0.2-4.5 aralığında ve takım istatistikleriyle tutarlı. Takım formunda G galibiyet B beraberlik M mağlubiyet. onTarget isabetli şut, allowed rakibe verilen isabetli şut ortalaması. İstatistikler son games maçtan. Başlıkları ve tahmini kadroları kesin bilgi sayma. Skor veya bahis önerme. analysis/counter 250 karakteri geçmesin.',batch.map(facts),Math.max(1400,700*batch.length));
+    const data=await ask('Her maç için JSON dön: {"notes":[{"id":"maç kimliği","analysis":"taktik eşleşmeyi sayısal bulgularla iki cümlede açıkla","counter":"karşı görüş ve belirsizliği bir cümlede ver","goals":[ev_gol_beklentisi,deplasman_gol_beklentisi],"score":[ev_takım_golü,deplasman_takım_golü]}. goals iki sayısal 90 dakika gol beklentisi olsun, 0.2-4.5 aralığında ve takım istatistikleriyle tutarlı. score ise AI’nin bu gol beklentilerine göre seçtiği tek en olası tam maç skoru; iki tam sayı 0-10 aralığında olsun. İki alanı birbirine yuvarlayarak üretme; score için ayrı en olası skor tahmini yap. Takım formunda G galibiyet B beraberlik M mağlubiyet. onTarget isabetli şut, allowed rakibe verilen isabetli şut ortalaması. İstatistikler son games maçtan. Başlıkları ve tahmini kadroları kesin bilgi sayma. Bahis önerme. analysis/counter 250 karakteri geçmesin.',batch.map(facts),Math.max(1400,700*batch.length));
     let added=0;
     for(const m of batch){
      const note=data.notes?.find(x=>String(x.id)===String(m.matchId));
-     if(!clean(note?.analysis)||!clean(note?.counter)||!Array.isArray(note?.goals)||note.goals.length!==2||!note.goals.every(x=>Number.isFinite(x)&&x>=.2&&x<=4.5)||Date.parse(m.date+'T'+m.time+':00+03:00')<=Date.now())continue;
-     m.v8.ai={analysis:note.analysis,counter:note.counter,goals:note.goals,model,at:Date.now()};added++;done++
+     if(!clean(note?.analysis)||!clean(note?.counter)||!Array.isArray(note?.goals)||note.goals.length!==2||!note.goals.every(x=>Number.isFinite(x)&&x>=.2&&x<=4.5)||!Array.isArray(note?.score)||note.score.length!==2||!note.score.every(x=>Number.isInteger(x)&&x>=0&&x<=10)||Date.parse(m.date+'T'+m.time+':00+03:00')<=Date.now())continue;
+     m.v8.ai={analysis:note.analysis,counter:note.counter,goals:note.goals,score:note.score,model,at:Date.now()};added++;done++
     }
     if(!added)throw Error('No valid notes')
    }catch(e){error(e)}

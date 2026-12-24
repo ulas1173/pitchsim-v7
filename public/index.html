@@ -415,6 +415,7 @@ function hybridGoals(base,ai){
  return base.map((x,i)=>x+clamp((ai[i]-x)*.75,-1,1))
 }
 function hasValidAIGoals(m){return Array.isArray(m.v8?.ai?.goals)&&m.v8.ai.goals.length===2&&m.v8.ai.goals.every(x=>Number.isFinite(x)&&x>=.2&&x<=4.5)}
+function hasValidAIScore(m){return Array.isArray(m.v8?.ai?.score)&&m.v8.ai.score.length===2&&m.v8.ai.score.every(x=>Number.isInteger(x)&&x>=0&&x<=10)}
 function v8Snapshots(){
  const combos=new Map(aiPool(aiHistory(AI_LOG)).map(row=>[row[0].m,row.filter(t=>/^(goals|combo|both)\//.test(t.code)).map(t=>[t.code,t.raw])]))
  return matches.map(m=>{
@@ -878,7 +879,7 @@ function renderCards(){ forecasts.clear();$('grid').replaceChildren();matches.fo
  const level=first<.45||first-second<.10?'risk':first>=.60?'clear':'mid';
  el.dataset.level=level;
  el.dataset.over=stats.over;el.dataset.fav=first;
- el.innerHTML='<div class="clubs"><small>'+esc(m.time)+' · '+esc(m.league)+(aiAssisted?'<span class="ai-badge">AI katkılı</span>':'')+'</small>'+team(m.home)+team(m.away)+'<small class="goalPair">Gol beklentisi · '+dec(a)+' / '+dec(b)+'</small></div><div class="best3"><small class="scoreHint">Skor olasılıkları · düşük kesinlik</small>'+stats.scores.slice(0,2).map(([score,p])=>'<span><b>'+score+'</b>'+percent(p)+'</span>').join('')+'</div>'+(hasValidAIGoals(m)?'<div class="aiScore"><b>AI skor tahmini · '+percent(.75)+' ağırlık</b>'+dec(m.v8.ai.goals[0])+' – '+dec(m.v8.ai.goals[1])+' gol</div>':'')+'<div class="topPick"></div>';
+ el.innerHTML='<div class="clubs"><small>'+esc(m.time)+' · '+esc(m.league)+(aiAssisted?'<span class="ai-badge">AI katkılı</span>':'')+'</small>'+team(m.home)+team(m.away)+'<small class="goalPair">Gol beklentisi · '+dec(a)+' / '+dec(b)+'</small></div><div class="best3"><small class="scoreHint">Skor olasılıkları · düşük kesinlik</small>'+stats.scores.slice(0,2).map(([score,p])=>'<span><b>'+score+'</b>'+percent(p)+'</span>').join('')+'</div>'+(hasValidAIScore(m)?'<div class="aiScore"><b>AI tam skor tahmini</b>'+m.v8.ai.score[0]+' – '+m.v8.ai.score[1]+'</div>':'')+'<div class="topPick"></div>';
  el.onclick=()=>openMatch(m);$('grid').append(el)
 })}
 renderCards();
