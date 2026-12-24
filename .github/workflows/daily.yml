@@ -11,6 +11,10 @@ on:
       retry_missing:
         type: boolean
         default: false
+      refresh_ai:
+        description: Regenerate AI notes and goal forecasts for today's upcoming matches
+        type: boolean
+        default: false
       publish_only:
         type: boolean
         default: false
@@ -41,6 +45,7 @@ jobs:
         timeout-minutes: 7
         env:
           RETRY_MISSING: ${{ inputs.retry_missing }}
+          REFRESH_AI: ${{ inputs.refresh_ai }}
           NYXOS_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: node reviews.cjs
       - name: Check Istanbul fixture date before publishing

@@ -87,7 +87,7 @@ async function run(){
  if(!process.env.NYXOS_KEY){console.log('Nyxos disabled');return}
  const d=require('./public/data.json'),path='public/index.html',html=fs.readFileSync(path,'utf8');
  const live=d.matches.filter(m=>m.v8?.home?.games&&m.v8?.away?.games&&Date.parse(m.date+'T'+m.time+':00+03:00')>Date.now()+90000);
- const pending=process.env.RETRY_MISSING==='true'?[]:live.filter(m=>!Array.isArray(m.v8.ai?.goals)||m.v8.ai.goals.length!==2||!m.v8.ai.goals.every(x=>Number.isFinite(x)&&x>=.2&&x<=4.5)).slice(0,48);
+ const pending=process.env.RETRY_MISSING==='true'?[]:live.filter(m=>process.env.REFRESH_AI==='true'||!Array.isArray(m.v8.ai?.goals)||m.v8.ai.goals.length!==2||!m.v8.ai.goals.every(x=>Number.isFinite(x)&&x>=.2&&x<=4.5)).slice(0,48);
  const deadline=Date.now()+285000;
  let done=0,failed=false;
  function error(e){failed=true;console.log('NYXOS_STOP',/^HTTP \d{3}$|^Invalid JSON$|^No valid notes$/.test(e.message)?e.message:e.name)}

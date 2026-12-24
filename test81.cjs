@@ -68,6 +68,8 @@ r.v8sample.at=1000
 assert.equal(comboFit([r],6000001).size,0)
 const reviews=fs.readFileSync('reviews.cjs','utf8')
 assert(reviews.includes("!Array.isArray(m.v8.ai?.goals)"))
+assert(reviews.includes("process.env.REFRESH_AI==='true'||!Array.isArray(m.v8.ai?.goals)"))
+assert(fs.readFileSync('.github/workflows/daily.yml','utf8').includes('REFRESH_AI: ${{ inputs.refresh_ai }}'))
 const d=require('./public/data.json')
 for(const s of d.seasons)assert(Object.values(s.teamIds).every(id=>typeof id==='string'))
 for(const m of d.matches)if(m.odds||m.bulletin?.length)assert.equal(m.oddsProvider,'iddaa')
