@@ -1,10 +1,5 @@
 name: PitchSim daily
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/daily.yml'
-      - 'reviews.cjs'
   schedule:
     - cron: '27 21 * * *'
     - cron: '17 0-20/2,22,23 * * *'
@@ -50,7 +45,7 @@ jobs:
         timeout-minutes: 7
         env:
           RETRY_MISSING: ${{ inputs.retry_missing }}
-          REFRESH_AI: ${{ inputs.refresh_ai || github.event_name == 'push' }}
+          REFRESH_AI: ${{ inputs.refresh_ai }}
           NYXOS_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: node reviews.cjs
       - name: Check Istanbul fixture date before publishing
