@@ -50,7 +50,13 @@ jobs:
         run: node reviews.cjs
       - name: Check Istanbul fixture date before publishing
         if: ${{ !inputs.publish_only }}
-        run: node verify-day.cjs && node test81.cjs && node test-ms2kg.cjs
+        run: |
+          if ! node verify-day.cjs; then
+            echo 'Fixture date is stale; retrying the full daily refresh once.'
+            node update.cjs today
+            node verify-day.cjs
+          fi
+          node test81.cjs && node test-ms2kg.cjs
       - name: Save verified daily data
         run: |
           git config user.name 'github-actions[bot]'
