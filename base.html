@@ -217,6 +217,7 @@ main #studio #slip .slipFoot{margin:5px 0}
 .light body #slip .riskText,.light body #slip .riskText summary{color:#ab301e!important}
 .light body #slip .tip[data-risk=red] .riskLabel,.light body #slip .tip[data-risk=orange] .riskLabel{color:#ab301e!important}
 .light body #slip .slipFoot button{background:#15803d!important;color:white!important}
+#freshness{display:flex;align-items:center;justify-content:space-between;gap:10px;width:min(1180px,93%);margin:12px auto;padding:8px 12px;border:1px solid #e0a100;border-radius:10px;background:#3a2d08;color:#ffe08a;font-size:13px}.light #freshness{background:#fff4d1;color:#6b4a00}#freshness[hidden]{display:none}#freshness button{padding:6px 12px;flex:none;background:transparent;border-color:currentColor;color:inherit;font-weight:700}
 </style>
 <a class="skip" href="#views">İçeriğe geç</a><nav><header><div class="brand" translate="no"><svg viewBox="0 0 40 40"><rect x="2" y="2" width="36" height="36" rx="11" fill="#00e676"/><path d="M10 29V11H23A6 6 0 0 1 23 23H16M22 29L30 21" stroke="#0b1922" stroke-width="4" fill="none"/></svg>PitchSim <em>V12</em></div><b id="date"></b><button id="theme" type="button"></button></header></nav>
 <main><h1 id="mainHeading">Günün maçları</h1><p hidden id="info"></p>
@@ -1944,4 +1945,48 @@ $('studio').insertAdjacentHTML('afterend','<button id="jump">Kuponum ↓</button
 const couponVisible=()=>$('studio').getBoundingClientRect().top<innerHeight*.65
 $('jump').onclick=()=>$(couponVisible()?'grid':'studio').scrollIntoView({block:'start'})
 addEventListener('scroll',()=>{if($('jump').offsetWidth)$('jump').textContent=couponVisible()?'Maçlar ↑':'Kuponum ↓'},{passive:true})
+// Eski veri uyarısı ve yeni yayın kontrolü. Açık iş varken sayfa kendiliğinden yenilenmez.
+function istanbulDay(now){return new Date(now+10800000).toISOString().slice(0,10)}
+function refreshAction(loaded,remote,tried,busy){
+ if(!Number.isFinite(loaded)||!Number.isFinite(remote)||remote<=loaded)return 'none'
+ return busy||tried===remote?'offer':'reload'
+}
+document.querySelector('nav').insertAdjacentHTML('afterend','<div id="freshness" role="status" hidden><span></span><button type="button">Yenile</button></div>')
+let lastTouch=0,remoteVersion=0,checkedAt=0
+for(const type of ['pointerdown','keydown','input'])addEventListener(type,()=>{lastTouch=Date.now()},{passive:true,capture:true})
+function pageBusy(){
+ return Date.now()-lastTouch<120000||$('modal').open||!!worker||$('slip').childElementCount>0||
+  $('views').querySelector('button').getAttribute('aria-pressed')!=='true'||[...document.querySelectorAll('input[type=search],input[type=text],input:not([type])')].some(x=>x.value!==x.defaultValue)
+}
+function reloadPage(){
+ try{sessionStorage.setItem('pitch-reload',String(remoteVersion))}catch{return false}
+ location.reload();return true
+}
+function showFreshness(){
+ const stale=!!day&&day<istanbulDay(Date.now()),box=$('freshness')
+ const text=remoteVersion?'Yeni veriler yayınlandı.':stale?'Veri eski · '+$('date').textContent+' tarihli. Bugünün verileri henüz yayınlanmadı.':''
+ box.hidden=!text
+ if(box.firstElementChild.textContent!==text)box.firstElementChild.textContent=text
+}
+async function checkFresh(){
+ showFreshness()
+ if(!/^https?:$/.test(location.protocol)||document.hidden||Date.now()-checkedAt<60000)return
+ checkedAt=Date.now()
+ try{
+  const res=await fetch(location.pathname,{method:'HEAD',cache:'no-store',signal:AbortSignal.timeout(10000)})
+  if(!res.ok)return
+  const remote=Date.parse(res.headers.get('last-modified'))
+  let tried=0
+  try{tried=Number(sessionStorage.getItem('pitch-reload'))}catch{}
+  const action=refreshAction(Date.parse(document.lastModified),remote,tried,pageBusy())
+  if(action==='none')return
+  remoteVersion=remote
+  if(action==='offer'||!reloadPage())showFreshness()
+ }catch{}
+}
+$('freshness').querySelector('button').onclick=()=>{if(!reloadPage())location.reload()}
+addEventListener('visibilitychange',checkFresh)
+addEventListener('pageshow',checkFresh)
+setInterval(checkFresh,300000)
+checkFresh()
 </script></html>
