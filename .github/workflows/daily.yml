@@ -40,14 +40,6 @@ jobs:
           else
             node update.cjs
           fi
-      - name: Optional Nyxos Astra match notes
-        if: ${{ !inputs.publish_only }}
-        timeout-minutes: 7
-        env:
-          RETRY_MISSING: ${{ inputs.retry_missing }}
-          REFRESH_AI: ${{ inputs.refresh_ai }}
-          NYXOS_KEY: ${{ secrets.OPENAI_API_KEY }}
-        run: node reviews.cjs
       - name: Check Istanbul fixture date before publishing
         if: ${{ !inputs.publish_only }}
         run: |
@@ -57,6 +49,17 @@ jobs:
             node verify-day.cjs
           fi
           node test81.cjs && node test-ms2kg.cjs
+      - name: Optional Nyxos Astra match notes
+        if: ${{ !inputs.publish_only }}
+        timeout-minutes: 7
+        env:
+          RETRY_MISSING: ${{ inputs.retry_missing }}
+          REFRESH_AI: ${{ inputs.refresh_ai }}
+          NYXOS_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: node reviews.cjs
+      - name: Recheck data after AI notes
+        if: ${{ !inputs.publish_only }}
+        run: node verify-day.cjs && node test81.cjs && node test-ms2kg.cjs
       - name: Save verified daily data
         run: |
           git config user.name 'github-actions[bot]'

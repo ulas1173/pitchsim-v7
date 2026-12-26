@@ -79,7 +79,11 @@ assert(fs.readFileSync('.github/workflows/daily.yml','utf8').includes('REFRESH_A
 const d=require('./public/data.json')
 const verifyDay=require('./verify-day.cjs')
 assert.throws(()=>verifyDay({...d,day:'2026-12-24'},''),/Unexpected bulletin date/)
-verifyDay({...d,matches:[]},fs.readFileSync('public/index.html','utf8'),Date.parse(d.day+'T12:00:00Z'))
+// Boş gün geçerli olmalı, boş olmayan sayfayla uyuşmayan veri ise reddedilmeli.
+const noon=Date.parse(d.day+'T12:00:00Z')
+verifyDay({...d,matches:[]},'const MATCHES_DATA = [];\n',noon)
+assert.throws(()=>verifyDay({...d,matches:[]},'const MATCHES_DATA = [1];\n',noon),/fixtures differ/)
+for(const name of ['heart of midlothian','estrela da amadora','genk','gent','kv mechelen'])assert(update.includes("'"+name+"':"),`Missing alias ${name}`)
 for(const s of d.seasons)assert(Object.values(s.teamIds).every(id=>typeof id==='string'))
 for(const m of d.matches)if(m.odds||m.bulletin?.length)assert.equal(m.oddsProvider,'iddaa')
 const exactEngine2=new Function('matches','learn','RESULT_ARCHIVE','contextVector','v8Fit','v8Flags','clamp','baseGoals',fn('tau')+'\n'+fn('exact')+';return exact')([],()=>({}),[],()=>null,{shift:()=>0},()=>[],(x,a,b)=>Math.max(a,Math.min(b,x)),()=>[1,1])
